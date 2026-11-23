@@ -10,3 +10,8 @@ window.KAKAO_JS_KEY = "c33242fb931b8915871c38e8fa175b00"; // ← 카카오 JavaS
    ※ 서울시 API는 http만 지원합니다. http://localhost 에서는 실시간 호출,
      https(GitHub Pages)에서는 브라우저가 막기 때문에 data/toilets_subway.json 으로 자동 대체됩니다. */
 window.SEOUL_API_KEY = "7472676c4a616e6531303076704c4d4a";
+
+/* 구글 시트 백엔드 (Google Apps Script 웹 앱) 주소 — 회원가입·로그인·개선 제안 저장용
+   gas/Code.gs 맨 위의 설정 방법대로 배포한 뒤 나오는 '웹 앱 URL'(…/exec)을 붙여 넣으세요.
+   비워 두면 예전처럼 이 브라우저(LocalStorage)에만 저장하는 데모 모드로 동작합니다. */
+window.SHEET_API_URL = "https://script.google.com/macros/s/AKfycby76I24eHoeFSZjwexF1P0IuGUbPuA8yj5HThWUu2mAXUSH_TGC8J6gwAti-DqsnmN7/exec";

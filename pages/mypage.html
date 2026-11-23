@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 마이페이지</title>
-<link rel="stylesheet" href="../css/style.css">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/style.css?v=20261123-5">
 </head>
 <body>
 <div class="app propose-app my-app">
@@ -127,7 +128,8 @@
 </div>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script src="../js/app.js"></script>
+<script src="../js/config.js?v=20261123-5"></script>
+<script src="../js/app.js?v=20261123-5"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "my");
@@ -155,7 +157,11 @@
   const KIND_LABEL = { comfort: "개선 제안", info: "화장실 정보 개선" };
 
   let reviewFilter = "all";
-  let adminMode = store.get(K_ADMIN) === "1";
+  /* 관리자 모드 스위치: 직접 켜거나 끈 적이 있으면 그 값을 따름.
+     한 번도 건드리지 않았으면 구글 시트 모드에서는 '켜짐'으로 시작 (admin 계정에만 적용되고, 일반 계정은 스위치 자체가 안 보임).
+     데모 모드에서는 지금처럼 '꺼짐'으로 시작 */
+  const savedAdmin = store.get(K_ADMIN);
+  let adminMode = savedAdmin === null ? App.Auth.remote : savedAdmin === "1";
   let myPersona = PERSONAS[store.get(K_PERSONA)] ? store.get(K_PERSONA) : null;
   let notifyOn = store.get(K_NOTIFY) === "1";
 
@@ -245,8 +251,20 @@
   let propOpen = false;
   const CHEVRON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 
+  /* 관리자 모드가 실제로 켜져 있는지: 구글 시트 모드에서는 시트 users 탭의 role이 admin인 계정만 */
+  function adminActive() {
+    if (!adminMode) return false;
+    if (!App.Auth.remote) return true;
+    const user = App.Auth.currentUser();
+    return !!user && user.role === "admin";
+  }
+
   function renderProposals() {
-    const rows = App.Proposals.list();
+    // 구글 시트 모드: 내가 쓴 제안만 (관리자 모드면 전체). 데모 모드: 이 브라우저에 저장된 전체
+    const user = App.Auth.currentUser();
+    const all = App.Proposals.list();
+    const reviewing = adminActive();   // 관리자 검토 화면으로 보여 줄지
+    const rows = App.Proposals.remote && !reviewing ? all.filter((p) => user && p.userId === user.id) : all;
     const count = (st) => rows.filter((r) => st === "all" || r.status === st).length;
 
     ["all", "pending", "done", "rejected"].forEach((st) => { $("cnt-" + st).textContent = count(st); });
@@ -254,9 +272,9 @@
     $("stat-pending").textContent = count("pending");
     $("stat-done").textContent = count("done");
     $("review-count").textContent = `${rows.length}건`;
-    $("saved-title").textContent = adminMode ? "제안 검토 관리" : "내 개선 제안";
-    $("saved-sub").textContent = adminMode ? "제안별로 검토 결과를 선택해요" : "작성한 제안과 정보 확인 요청";
-    $("admin-notice").hidden = !adminMode;
+    $("saved-title").textContent = reviewing ? "제안 검토 관리" : "내 개선 제안";
+    $("saved-sub").textContent = reviewing ? "제안별로 검토 결과를 선택해요" : "작성한 제안과 정보 확인 요청";
+    $("admin-notice").hidden = !reviewing;
     $("admin-toggle").checked = adminMode;
     document.querySelectorAll(".review-filter").forEach((b) => b.classList.toggle("active", b.dataset.filter === reviewFilter));
 
@@ -284,7 +302,7 @@
         ? `<p class="review-change">${p.current ? `${esc(p.current)} → ` : ""}<b>${esc(p.actual)}</b>${p.checkedDate ? ` · ${esc(p.checkedDate)} 확인` : ""}</p>` : "";
       const memo = p.memo ? `<p class="review-memo"><strong>운영자 메모</strong> ${esc(p.memo)}</p>` : "";
       let actions = "";
-      if (adminMode) {
+      if (reviewing) {
         actions = status === "pending"
           ? `<div class="review-actions">
                <input id="memo-${p.id}" type="text" maxlength="80" placeholder="검토 메모 (선택, 이용자에게 보여요)" aria-label="검토 메모">
@@ -329,7 +347,7 @@
     if (b) showList(b.dataset.filter, false);
   });
 
-  $("saved-proposals").addEventListener("click", (e) => {
+  $("saved-proposals").addEventListener("click", async (e) => {
     if (e.target.closest("#prop-more")) {
       propOpen = !propOpen;
       renderProposals();
@@ -341,16 +359,27 @@
     if (rv) {
       const id = rv.dataset.review, to = rv.dataset.to;
       const memo = ($("memo-" + id)?.value || "").trim();
-      App.Proposals.update(id, to === "pending"
-        ? { status: "pending", reviewedAt: undefined, memo: undefined }
-        : { status: to, reviewedAt: new Date().toLocaleDateString("ko-KR"), memo: memo || undefined });
+      rv.disabled = true;   // 구글 시트 모드에서는 저장이 끝날 때까지 다시 누르지 못하게
+      try {
+        await App.Proposals.update(id, to === "pending"
+          ? { status: "pending", reviewedAt: undefined, memo: undefined }
+          : { status: to, reviewedAt: new Date().toLocaleDateString("ko-KR"), memo: memo || undefined });
+        snack(to === "done" ? "검토 완료로 변경했어요" : to === "rejected" ? "반려로 변경했어요" : "검토 대기로 되돌렸어요");
+      } catch (err) {
+        snack(err.message || "변경하지 못했어요");
+      }
       renderProposals();
-      snack(to === "done" ? "검토 완료로 변경했어요" : to === "rejected" ? "반려로 변경했어요" : "검토 대기로 되돌렸어요");
       return;
     }
     const cancel = e.target.closest("[data-cancel]");
     if (cancel && confirm("이 제안을 취소할까요? 취소한 제안은 되돌릴 수 없어요.")) {
-      App.Proposals.remove(cancel.dataset.cancel);
+      cancel.disabled = true;
+      try {
+        await App.Proposals.remove(cancel.dataset.cancel);
+        snack("제안을 취소했어요");
+      } catch (err) {
+        snack(err.message || "취소하지 못했어요");
+      }
       renderProposals();
     }
   });
@@ -388,7 +417,7 @@
   /* ---------- 도움말 시트 ---------- */
   const INFO = {
     guide: { title: "개선 제안 가이드", html: `<div class="my-info"><h3>좋은 제안은 이렇게 써요</h3><ul><li>어느 화장실인지, 누가 이용하는지 먼저 정해요.</li><li>실제로 막힌 지점을 구체적으로 적어요. 예: 입구 앞 5cm 턱</li><li>원하는 개선 방향을 하나 이상 골라요.</li></ul><h3>처리 절차</h3><ul><li><b>검토 대기</b> 운영자가 내용을 확인하는 중이에요.</li><li><b>검토 완료</b> 근거를 확인했고 개선 과제로 등록했어요.</li><li><b>반려</b> 근거가 부족하거나 중복된 제안이에요. 운영자 메모를 확인해 주세요.</li></ul></div>` },
-    privacy: { title: "개인정보·사진 안내", html: `<div class="my-info"><h3>올리면 안 되는 정보</h3><ul><li>얼굴이 보이는 사진, 화장실 내부에 사람이 있는 사진</li><li>이름·연락처 등 다른 사람을 알아볼 수 있는 정보</li></ul><h3>저장 방식</h3><p>이 프로토타입은 제안을 이 브라우저에만 저장하고, 첨부 사진은 저장하지 않아요. 실서비스에서는 동의 절차와 보관 기간을 별도로 안내해야 해요.</p></div>` },
+    privacy: { title: "개인정보·사진 안내", html: `<div class="my-info"><h3>올리면 안 되는 정보</h3><ul><li>얼굴이 보이는 사진, 화장실 내부에 사람이 있는 사진</li><li>이름·연락처 등 다른 사람을 알아볼 수 있는 정보</li></ul><h3>저장 방식</h3><p>제안은 운영 시트(데모 모드에서는 이 브라우저)에 저장되고, 첨부 사진은 저장하지 않아요. 실서비스에서는 동의 절차와 보관 기간을 별도로 안내해야 해요.</p></div>` },
   };
   let lastFocus = null;
   function openInfo(key) {
@@ -429,12 +458,17 @@
     $("my-name").textContent = user.nickname + "님";
     $("my-email").textContent = user.email;
     $("notify-toggle").checked = notifyOn;
+    // 구글 시트 모드: 관리자 모드 스위치는 관리자 계정에만 보이고, '내 기록 초기화'는 쓰지 않음
+    $("admin-toggle").closest(".my-row").hidden = App.Auth.remote && user.role !== "admin";
+    if (App.Proposals.remote) $("reset-btn").hidden = true;
     renderPersonaChips();
     renderProposals();
   }
 
 
   renderAccount();
+  // 서버에서 내 정보(관리자 여부·로그인 만료)와 제안 목록을 받아 오면 다시 그림 (데모 모드에서는 바로 끝남)
+  Promise.all([App.Auth.refresh(), App.Proposals.ready()]).then(() => { renderAccount(); App.renderHeader(); });
 
   /* 화장실 이름을 보여 주기 위해 데이터를 불러온 뒤 즐겨찾기·최근 목록을 그린다 */
   try {

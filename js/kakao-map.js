@@ -42,6 +42,8 @@ const KakaoMap = (() => {
       selectMarker(null);
       opts.onMapClick && opts.onMapClick();
     });
+    // 지도를 움직이거나 확대/축소가 끝나면, 지금 보이는 영역의 핀만 다시 그림 (서울 전역 약 6천 곳)
+    kakao.maps.event.addListener(map, "idle", () => showMarkers());
     ready = true;
     window.addEventListener("resize", () => map && map.relayout());
   }
@@ -49,57 +51,182 @@ const KakaoMap = (() => {
   /* ---------- 주소 → 좌표 ---------- */
   const clean = (a) => (a ? String(a).replace(/\(.*?\)/g, "").split(",")[0].trim() : "");
 
+  /* 결과: [lat, lng] (찾음) | null (결과 없음) | ERR (요청 제한·네트워크 등 일시적 오류 → 나중에 다시 시도) */
+  const ERR = "error";
+  function toResult(res, status) {
+    const S = kakao.maps.services.Status;
+    if (status === S.OK && res[0]) return [parseFloat(res[0].y), parseFloat(res[0].x)];
+    return status === S.ZERO_RESULT || status === S.OK ? null : ERR;
+  }
   function addressSearch(addr) {
     return new Promise((resolve) => {
       if (!addr) return resolve(null);
-      geocoder.addressSearch(addr, (res, status) => {
-        resolve(status === kakao.maps.services.Status.OK && res[0] ? [parseFloat(res[0].y), parseFloat(res[0].x)] : null);
-      });
+      geocoder.addressSearch(addr, (res, status) => resolve(toResult(res, status)));
     });
   }
   function keywordFirst(q) {
     return new Promise((resolve) => {
-      places.keywordSearch(q, (res, status) => {
-        resolve(status === kakao.maps.services.Status.OK && res[0] ? [parseFloat(res[0].y), parseFloat(res[0].x)] : null);
-      });
+      places.keywordSearch(q, (res, status) => resolve(toResult(res, status)));
     });
   }
   async function geocodeOne(t) {
     const road = clean(t.roadAddress);
-    const tries = [road, road.replace(/\s지하(\d)/, " $1"), clean(t.lotAddress)];
-    for (const addr of tries) {
+    const tries = [road, road.replace(/\s지하\s?(\d)/, " $1"), clean(t.lotAddress)].filter(Boolean);
+    for (const addr of [...new Set(tries)]) {
       const r = await addressSearch(addr);
-      if (r) return r;
+      if (r) return r;                           // 찾았거나 ERR이면 바로 돌려줌
     }
     // 마지막 수단: '구 + 이름'으로 키워드 검색
     return keywordFirst(`${t.district || ""} ${t.name}`);
   }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  /* 좌표가 없는 항목만 변환 (4개씩 병렬). 결과는 캐시에 저장 */
+  /* 좌표가 없는 항목만 변환 (6개씩 병렬). 결과는 캐시에 저장
+     - 서울 전역이라 처음 한 번은 시간이 걸리므로, 내 위치에서 가까운 구부터 변환해서 주변 핀이 먼저 뜨게 함
+     - 검색하면 boost()로 검색 결과를 줄 맨 앞으로 옮겨 먼저 변환
+     - 좌표를 끝내 못 찾은 항목은 null로 저장해 다음 방문 때 다시 시도하지 않음
+     ※ tools/add_coords.py로 JSON에 좌표를 미리 넣어 두면 이 과정이 필요 없음 */
+  const WORKERS = 4;       // 동시에 보내는 요청 수 (너무 많으면 카카오가 요청을 거절함)
+  const GAP = 80;          // 요청 사이 쉬는 시간(ms)
+  const MAX_TRIES = 4;     // 일시적 오류가 나면 이만큼까지 다시 시도
+  let queue = [];          // 아직 변환하지 않은 항목 (앞에서부터 처리)
+  function boost(list) {
+    const ids = new Set(list.filter((t) => t.lat == null).map((t) => t.id));
+    if (!ids.size) return;
+    const front = [], rest = [];
+    queue.forEach((t) => (ids.has(t.id) ? front : rest).push(t));
+    queue = front.concat(rest);
+  }
   async function geocodeAll(list, onProgress) {
     if (!ready) return;
     const cache = App.GEO.cache();
+    const miss = App.GEO.missCache();
     const todo = list.filter((t) => {
-      if (t.lat != null) return false;           // 서울시 API 항목은 좌표가 이미 있음
+      if (t.lat != null) return false;           // 서울시 API 항목·좌표를 미리 넣은 항목
       if (cache[t.id]) { t.lat = cache[t.id][0]; t.lng = cache[t.id][1]; return false; }
-      return true;
+      if (App.GEO.isRecentMiss(miss, t.id)) return false;   // 최근에 주소로 정말 못 찾은 항목
+      return true;                               // (예전 버전이 null로 저장한 항목도 다시 시도)
     });
-    let i = 0, done = 0;
+    const o = App.GEO.getOrigin();
+    todo.sort((a, b) => App.GEO.roughDistance(a, o) - App.GEO.roughDistance(b, o));
+    queue = queue.concat(todo);
+    const total = todo.length;
+    let done = 0, errorStreak = 0, gaveUp = 0;
     async function worker() {
-      while (i < todo.length) {
-        const t = todo[i++];
+      while (queue.length) {
+        const t = queue.shift();
+        if (t.lat != null) continue;             // 검색 중에 먼저 변환된 경우
         const r = await geocodeOne(t);
-        if (r) { t.lat = r[0]; t.lng = r[1]; cache[t.id] = r; }
-        if (++done % 10 === 0 || done === todo.length) {
+        if (r === ERR) {                         // 일시적 오류 → 잠깐 쉬었다가 줄 뒤에서 다시
+          t._geoTries = (t._geoTries || 0) + 1;
+          if (t._geoTries < MAX_TRIES) queue.push(t); else gaveUp++;
+          errorStreak++;
+          await sleep(Math.min(8000, 500 * errorStreak));
+          continue;
+        }
+        errorStreak = 0;
+        if (r) { t.lat = r[0]; t.lng = r[1]; cache[t.id] = r; delete miss[t.id]; }
+        else { miss[t.id] = Date.now(); delete cache[t.id]; }
+        if (++done % 20 === 0 || done === total) {
           App.GEO.saveCache(cache);
-          onProgress && onProgress(done, todo.length);
+          App.GEO.saveMissCache(miss);
+          onProgress && onProgress(done, total);
+        }
+        await sleep(GAP);
+      }
+    }
+    await Promise.all(Array.from({ length: WORKERS }, worker));
+    App.GEO.saveCache(cache);
+    App.GEO.saveMissCache(miss);
+    const missing = list.filter((t) => t.lat == null && t.source !== "api").length;
+    const notFound = list.filter((t) => t.lat == null && App.GEO.isRecentMiss(miss, t.id)).length;
+    if (missing) {
+      console.info(`[KakaoMap] 좌표 없는 화장실 ${missing}건 — 주소로 못 찾음 ${notFound}건` +
+        (gaveUp ? ` · 일시적 오류 ${gaveUp}건(다음 접속 때 다시 시도)` : "") + " (목록에는 표시, 지도 핀만 없음)");
+    }
+  }
+  /* ---------- 지하철역 화장실 위치 보정 ----------
+     서울교통공사 데이터(A)는 역마다 좌표가 하나뿐이고, 실제 역에서 수백 m 벗어난 경우가 있음
+     (예: 망원역 6호선 → 망원시장 쪽 약 200m). 카카오맵에서 '○○역 N호선'(지하철역 분류)을 찾아 그 위치로 옮김.
+     - 데이터 좌표에서 STATION_MAX_SHIFT m 넘게 떨어진 곳이 나오면 이름이 같은 다른 역일 수 있어서 쓰지 않음
+     - 결과는 LocalStorage(pt_station_v1)에 저장 → 다음 방문부터는 바로 적용 */
+  const STATION_MAX_SHIFT = 1500;
+  function stationSearch(station, line) {
+    return new Promise((resolve) => {
+      places.keywordSearch(`${station}역 ${line}`.trim(), (res, status) => {
+        if (status !== kakao.maps.services.Status.OK) return resolve(status === kakao.maps.services.Status.ZERO_RESULT ? null : ERR);
+        const subway = res.filter((p) => p.category_group_code === "SW8" && p.place_name.startsWith(`${station}역`));
+        const hit = subway.find((p) => line && p.place_name.includes(line)) || subway[0];
+        resolve(hit ? [parseFloat(hit.y), parseFloat(hit.x)] : null);
+      }, { category_group_code: "SW8" });
+    });
+  }
+  async function fixStationCoords(list, onProgress) {
+    if (!ready) return;
+    const cache = App.GEO.stationCache();
+    const groups = new Map();                       // "망원|6호선" → 그 역의 화장실들
+    list.forEach((t) => {
+      if (t.source !== "api" || !t.station) return;
+      const k = App.GEO.stationKey(t);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    });
+    const o = App.GEO.getOrigin();
+    const todo = [...groups.keys()].filter((k) => !(k in cache))
+      .sort((a, b) => App.GEO.roughDistance(groups.get(a)[0], o) - App.GEO.roughDistance(groups.get(b)[0], o));
+    let done = 0;
+    async function worker() {
+      while (todo.length) {
+        const k = todo.shift();
+        const ts = groups.get(k);
+        const base = ts[0].dataLat !== undefined ? { lat: ts[0].dataLat, lng: ts[0].dataLng } : ts[0];
+        const p = await stationSearch(ts[0].station, ts[0].lineName);
+        if (p === ERR) { await sleep(1000); continue; }   // 일시적 오류 → 저장하지 않고 다음 접속 때 다시
+        const ok = p && (base.lat == null || App.GEO.haversine(base, { lat: p[0], lng: p[1] }) <= STATION_MAX_SHIFT);
+        cache[k] = ok ? p : null;
+        if (ok) ts.forEach((t) => {
+          App.GEO.applyStationFix(t, cache);
+          const m = markers.get(t.id);                // 이미 그려진 핀은 새 위치로 옮김
+          if (m) m.ov.setPosition(new kakao.maps.LatLng(t.lat, t.lng));
+        });
+        if (++done % 20 === 0 || !todo.length) {
+          App.GEO.saveStationCache(cache);
+          onProgress && onProgress();
         }
       }
     }
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    App.GEO.saveCache(cache);
-    const failed = list.filter((t) => t.lat == null).length;
-    if (failed) console.warn(`[KakaoMap] 좌표를 찾지 못한 화장실 ${failed}건 (목록에는 표시, 지도 핀은 없음)`);
+    await Promise.all(Array.from({ length: 4 }, worker));
+    App.GEO.saveStationCache(cache);
+  }
+
+  /* 한 곳만 바로 변환 (검색 결과에 좌표가 하나도 없을 때 지도를 옮기려고) */
+  async function locateOne(t) {
+    if (!ready || t.lat != null) return t.lat != null;
+    const r = await geocodeOne(t);
+    if (!r || r === ERR) return false;
+    t.lat = r[0]; t.lng = r[1];
+    const cache = App.GEO.cache(); cache[t.id] = r; App.GEO.saveCache(cache);
+    return true;
+  }
+  /* 장소 검색 (예: '홍대입구', '서울숲') → {lat, lng, name} | null. 서울 안의 결과만 */
+  function searchPlace(q) {
+    return new Promise((resolve) => {
+      if (!ready || !q) return resolve(null);
+      places.keywordSearch(q, (res, status) => {
+        if (status !== kakao.maps.services.Status.OK) return resolve(null);
+        const hit = res.find((p) => String(p.address_name || p.road_address_name || "").startsWith("서울")) || null;
+        resolve(hit ? { lat: parseFloat(hit.y), lng: parseFloat(hit.x), name: hit.place_name } : null);
+      });
+    });
+  }
+  /* 시/구/동 같은 지역명은 주소 검색이 더 정확함 (예: '망원동', '강남구') */
+  function searchArea(q) {
+    return new Promise((resolve) => {
+      if (!ready || !q) return resolve(null);
+      geocoder.addressSearch(q.startsWith("서울") ? q : `서울 ${q}`, (res, status) => {
+        resolve(status === kakao.maps.services.Status.OK && res[0] ? { lat: parseFloat(res[0].y), lng: parseFloat(res[0].x), name: q } : null);
+      });
+    });
   }
 
   /* ---------- 핀 ----------
@@ -168,18 +295,48 @@ const KakaoMap = (() => {
       cur.ov.setZIndex(10);
     }
   }
-  /* list에 들어 있는(필터 통과한) 항목의 핀만 보이게 한다 */
+  /* list에 들어 있는(필터 통과한) 항목 중 '지금 보이는 지도 영역(+여유)'의 핀만 보이게 한다.
+     서울 전역 약 6천 곳을 한 번에 올리면 지도가 느려지고 핀이 겹쳐 알아볼 수 없어서,
+     화면 안 핀이 MAX_PINS개를 넘으면 화면을 작은 칸(약 CELL px)으로 나눠 칸마다 1개씩만 그림
+     → 줌아웃하면 서울 전역에 고르게 보이고, 확대할수록 모든 핀이 나타남.
+     list를 생략하면 마지막으로 받은 목록으로 다시 그림 (지도 이동·확대/축소 시) */
+  const MAX_PINS = 400;
+  const CELL = 30;
+  let lastList = [];
   function showMarkers(list) {
+    if (list) lastList = list;
     if (!ready) return;
+    const b = map.getBounds();
+    const sw = b.getSouthWest(), ne = b.getNorthEast();
+    const spanLat = ne.getLat() - sw.getLat(), spanLng = ne.getLng() - sw.getLng();
+    const padLat = spanLat * 0.3, padLng = spanLng * 0.3;
+    const minLat = sw.getLat() - padLat, maxLat = ne.getLat() + padLat;
+    const minLng = sw.getLng() - padLng, maxLng = ne.getLng() + padLng;
+    let inView = lastList.filter((t) => t.lat != null && t.lng != null &&
+      t.lat >= minLat && t.lat <= maxLat && t.lng >= minLng && t.lng <= maxLng);
+    if (inView.length > MAX_PINS) {
+      const node = map.getNode();
+      const cellLat = spanLat / Math.max(1, (node.clientHeight || 640) / CELL);
+      const cellLng = spanLng / Math.max(1, (node.clientWidth || 360) / CELL);
+      const sel = selectedId && inView.find((t) => t.id === selectedId);
+      const taken = new Set(), picked = sel ? [sel] : [];
+      if (sel) taken.add(`${Math.floor(sel.lat / cellLat)},${Math.floor(sel.lng / cellLng)}`);
+      for (const t of inView) {
+        const key = `${Math.floor(t.lat / cellLat)},${Math.floor(t.lng / cellLng)}`;
+        if (taken.has(key)) continue;
+        taken.add(key);
+        picked.push(t);
+      }
+      inView = picked;
+    }
     const visible = new Set();
-    list.forEach((t) => {
-      if (t.lat == null || t.lng == null) return;
+    inView.forEach((t) => {
       visible.add(t.id);
       let m = markers.get(t.id);
-      if (!m) { m = makeMarker(t); markers.set(t.id, m); }
-      m.ov.setMap(map);
+      if (!m) { m = makeMarker(t); markers.set(t.id, m); if (t.id === selectedId) selectMarker(t.id); }
+      if (!m.shown) { m.ov.setMap(map); m.shown = true; }
     });
-    markers.forEach((m, id) => { if (!visible.has(id)) m.ov.setMap(null); });
+    markers.forEach((m, id) => { if (!visible.has(id) && m.shown) { m.ov.setMap(null); m.shown = false; } });
   }
 
   /* ---------- 내 위치 ----------
@@ -242,13 +399,26 @@ const KakaoMap = (() => {
   function panTo(t) {
     if (ready && t.lat != null) map.panTo(new kakao.maps.LatLng(t.lat, t.lng));
   }
-  function fitTo(list) {
-    if (!ready) return;
+  /* list가 모두 보이게 지도 범위를 맞춤. bottom: 아래를 덮는 목록 시트 높이(px) */
+  function fitTo(list, opts = {}) {
+    if (!ready) return false;
     const pts = list.filter((t) => t.lat != null);
-    if (!pts.length) return;
+    if (!pts.length) return false;
+    if (pts.length === 1) {                      // 한 곳이면 적당히 확대해서 가운데로
+      map.setLevel(3);
+      centerInView(pts[0], opts.bottom ? map.getNode().clientHeight - opts.bottom : 0, false);
+      return true;
+    }
     const b = new kakao.maps.LatLngBounds();
     pts.forEach((t) => b.extend(new kakao.maps.LatLng(t.lat, t.lng)));
-    map.setBounds(b, 120, 40, 120, 40);
+    map.setBounds(b, 140, 40, (opts.bottom || 0) + 60, 40);
+    return true;
+  }
+  /* 한 지점으로 이동 (검색한 장소 등) */
+  function moveTo(o, level, visibleH) {
+    if (!ready || !o) return;
+    if (level) map.setLevel(level);
+    centerInView(o, visibleH, false);
   }
 
   /* 상세 페이지용: 화장실 한 곳을 크게 확대해서 보여 준다 */
@@ -290,5 +460,8 @@ const KakaoMap = (() => {
     return true;
   }
 
-  return { selectMarker, hasKey, init, showOne, openRoadview, focusOn, geocodeAll, showMarkers, setMyPos, centerInView, panTo, fitTo, isReady: () => ready };
+  return {
+    selectMarker, hasKey, init, showOne, openRoadview, focusOn, geocodeAll, boost, locateOne, fixStationCoords,
+    searchPlace, searchArea, showMarkers, setMyPos, centerInView, panTo, fitTo, moveTo, isReady: () => ready,
+  };
 })();

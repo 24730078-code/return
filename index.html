@@ -4,11 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 홈</title>
-<link rel="stylesheet" href="./css/style.css">
+<link rel="icon" href="./img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./css/style.css?v=20261123-5">
 <style>
   /* 목록이 올라와 있을 때 지도에서 고른 화장실: 목록 맨 위에 따로 보여 주고, 기본 목록과는 선으로 구분 */
   .sheet-picked { display: flex; flex-direction: column; gap: 10px; }
   .sheet-divider { border: 0; border-top: 1px solid rgba(31, 42, 46, 0.14); margin: 2px 0; width: 100%; flex: 0 0 auto; }
+  /* 서울 전역(약 6천 곳)이라 목록은 가까운 순으로 조금씩 이어서 보여 줌 */
+  .sheet-hint { flex: 0 0 auto; margin: 0 2px; font-size: 13px; color: #0089C7; }
+  .sheet-more { flex: 0 0 auto; margin: 4px auto 8px; padding: 10px 18px; border: 0; border-radius: 999px;
+    background: #E5F7FF; color: #0089C7; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -79,9 +84,9 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="./js/config.js"></script>
-<script src="./js/app.js"></script>
-<script src="./js/kakao-map.js"></script>
+<script src="./js/config.js?v=20261123-5"></script>
+<script src="./js/app.js?v=20261123-5"></script>
+<script src="./js/kakao-map.js?v=20261123-5"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "home");
@@ -95,6 +100,12 @@
   let allToilets = [];
   let loadFailed = false;
   let sortMode = "distance";    // "distance"(거리순) | "recommend"(추천순)
+
+  /* 목록은 한 번에 PAGE개씩 (서울 전역 약 6천 곳을 한꺼번에 그리면 느려짐).
+     아래로 스크롤하거나 '더 보기'를 누르면 이어서 보여 주고, 조건·검색·정렬을 바꾸면 처음부터 */
+  const PAGE = 40;
+  let shown = PAGE;
+  const resetPaging = () => { shown = PAGE; listEl.scrollTop = 0; };
 
   /* ---------- 칩 필터 (지도 위 / 목록 시트 위 두 줄을 동기화) ---------- */
   const chipRow = document.getElementById("type-chip-row");
@@ -112,6 +123,7 @@
         c.classList.toggle("active", c.dataset.key ? activeKeys.has(c.dataset.key) : activeKeys.size === 0);
       });
     });
+    resetPaging();
     renderList();
   }
   [chipRow, sheetChipRow].forEach((row) => {
@@ -132,7 +144,7 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    listEl.scrollTop = 0;
+    resetPaging();
     renderList();
   });
 
@@ -207,7 +219,9 @@
   }
   /* 2순위: 개선 제안·개선 보드 점수 (그 화장실의 모든 제안) */
   const boardScore = (t) => (propsByToilet.get(t.id) || []).reduce((n, p) => n + (POINT[p.status] || 0), 0);
-  const byDistance = (a, b) => (a.distanceM ?? 1e9) - (b.distanceM ?? 1e9);
+  /* 거리순: 좌표를 아직 못 구한 곳은 '그 구의 구청까지 거리'로 대신해서, 먼 구가 앞에 섞이지 않게 함 */
+  const distOf = (t) => (t.distanceM != null ? t.distanceM : App.GEO.roughDistance(t) + 1e6);
+  const byDistance = (a, b) => distOf(a) - distOf(b);
   const byRecommend = (a, b) =>
     buttonScore(b) - buttonScore(a) || boardScore(b) - boardScore(a) || byDistance(a, b);
 
@@ -215,15 +229,53 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const allItems = () => allToilets;
 
+  /* 검색: 화장실 이름·지역·주소에 맞는 곳이 없으면 장소로 찾아서(예: '홍대입구', '서울숲')
+     그 장소 주변 SPOT_RADIUS 안의 화장실을 보여 줌. 검색어를 바꾸면 해제 */
+  const SPOT_RADIUS = 1500;
+  let searchSpot = null;   // { lat, lng, name, q }
+  const spotOn = () => !!searchSpot && searchSpot.q === searchInput.value.trim();
+  const spotDist = (t) => (t.lat != null ? App.GEO.haversine(searchSpot, t) : 1e9);
+
   function filtered() {
     const q = searchInput.value.trim().toLowerCase();
+    const spot = spotOn();
     syncProposals();   // 다른 화면에서 제안을 쓰거나 검토 상태를 바꾸고 돌아와도 최신으로 반영
+    const sorter = sortMode === "recommend" ? byRecommend
+      : spot ? (a, b) => spotDist(a) - spotDist(b) : byDistance;
     return allItems()
       .filter((t) => {
-        const mq = !q || t.name.toLowerCase().includes(q) || (t.area || "").toLowerCase().includes(q) || (t.address || "").toLowerCase().includes(q);
+        const mq = spot ? spotDist(t) <= SPOT_RADIUS
+          : !q || t.name.toLowerCase().includes(q) || (t.area || "").toLowerCase().includes(q) || (t.address || "").toLowerCase().includes(q);
         return mq && [...activeKeys].every((k) => t[k]);
       })
-      .sort(sortMode === "recommend" ? byRecommend : byDistance);
+      .sort(sorter);
+  }
+
+  /* 검색하면 지도를 결과 위치로 옮김
+     ① 이름·지역·주소에 맞는 화장실이 있으면 → 그 화장실들이 다 보이게 (아직 좌표가 없으면 먼저 변환)
+     ② 없으면 → 지역명/장소명으로 찾아서 그곳으로 이동하고 주변 화장실 표시 */
+  async function moveToSearch() {
+    const q = searchInput.value.trim();
+    searchSpot = null;
+    resetPaging();
+    if (!q || !KakaoMap.isReady()) { renderList(); return; }
+    const visibleH = Math.round(mapArea.clientHeight * HALF_RATIO);   // 목록이 절반 올라온 상태에서 보이는 지도 높이
+    const bottom = mapArea.clientHeight - visibleH;
+    const hits = filtered();
+    if (hits.length) {
+      KakaoMap.boost(hits);                                             // 검색 결과부터 좌표 변환
+      if (!KakaoMap.fitTo(hits, { bottom }) && await KakaoMap.locateOne(hits[0])) {
+        KakaoMap.fitTo([hits[0]], { bottom });
+      }
+      renderList();
+      return;
+    }
+    const spot = (await KakaoMap.searchArea(q)) || (await KakaoMap.searchPlace(q));
+    if (!spot || searchInput.value.trim() !== q) { renderList(); return; }
+    searchSpot = { ...spot, q };
+    KakaoMap.boost(allToilets.filter((t) => App.GEO.roughDistance(t, spot) < 4000));   // 그 근처 구부터 좌표 변환
+    KakaoMap.moveTo(spot, 5, visibleH);
+    renderList();
   }
 
   /* 시설 배지: 화장실에 실제로 있는 정보(턱없음·비상벨·CCTV·기저귀교환대·24시간)를 전부 표시.
@@ -253,8 +305,10 @@
       : `<div class="thumb">이미지</div>`;
   }
 
+  let listTotal = 0;   // 지금 조건에 맞는 전체 개수 (스크롤로 더 불러올 때 사용)
   function renderList() {
     const list = filtered();
+    listTotal = list.length;
     KakaoMap.showMarkers(list);
     if (loadFailed) {
       listEl.innerHTML = `
@@ -279,8 +333,23 @@
     const pickedHtml = picked && state !== "closed"
       ? `<div class="sheet-picked">${cardHtml(picked)}</div><hr class="sheet-divider">`
       : "";
-    listEl.innerHTML = pickedHtml + list.map(cardHtml).join("");
+    const hintHtml = spotOn()
+      ? `<p class="sheet-hint">‘${esc(searchSpot.name)}’ 주변 ${SPOT_RADIUS / 1000}km 화장실 ${list.length.toLocaleString()}곳</p>`
+      : "";
+    const moreHtml = list.length > shown
+      ? `<button class="sheet-more" type="button" data-more>더 보기 (${shown.toLocaleString()} / ${list.length.toLocaleString()}곳)</button>`
+      : "";
+    listEl.innerHTML = hintHtml + pickedHtml + list.slice(0, shown).map(cardHtml).join("") + moreHtml;
   }
+  function showMore() {
+    if (shown >= listTotal) return;
+    shown += PAGE;
+    renderList();
+  }
+  // 목록 끝 가까이까지 스크롤하면 자동으로 이어서 보여 줌
+  listEl.addEventListener("scroll", () => {
+    if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 300) showMore();
+  }, { passive: true });
   function cardHtml(t) {
     const href = `href="pages/detail.html?id=${t.id}"`;
     const fav = App.isFavorite(t.id);
@@ -358,6 +427,7 @@
   document.getElementById("rv-close").addEventListener("click", () => { rvOverlay.hidden = true; rvView.innerHTML = ""; });
 
   listEl.addEventListener("click", (e) => {
+    if (e.target.closest("[data-more]")) { showMore(); return; }
     const btn = e.target.closest(".fav-toggle");
     if (!btn) return;
     const on = App.toggleFavorite(btn.dataset.id);
@@ -368,7 +438,7 @@
     });
   });
 
-  searchInput.addEventListener("input", renderList);
+  searchInput.addEventListener("input", () => { resetPaging(); renderList(); });
 
   /* ---------- 바텀시트 상태/드래그 ---------- */
   let state = "closed";
@@ -378,7 +448,7 @@
 
   const posFor = (s) => (s === "full" ? 0 : s === "half" ? Math.round(H * HALF_RATIO) : H);
 
-  function setState(s) {
+  function setState(s, opts = {}) {
     const changed = s !== state;
     state = s;
     H = mapArea.clientHeight;
@@ -391,13 +461,13 @@
     sheet.inert = s === "closed";
     if (s !== "full") listEl.scrollTop = 0;
     if (changed) {
-      if (s === "closed") picked = null;                                          // 목록을 내리면 고른 화장실 해제
+      if (s === "closed") { picked = null; shown = PAGE; }                         // 목록을 내리면 고른 화장실 해제 · 처음부터
       else if (!picked && selected && !pinCard.hidden) picked = selected;         // 핀 카드가 떠 있던 화장실은 목록 맨 위로
       if (allToilets.length) renderList();
     }
     // 목록을 올리거나(절반) 내릴 때: 내 위치가 '지금 보이는 지도 영역'의 가운데에 오도록 다시 맞춤
     // (절반이면 시트 위쪽 남은 영역, 닫히면 지도 전체. 전체 화면일 때는 지도가 안 보이므로 그대로)
-    if (changed && s !== "full") {
+    if (changed && s !== "full" && opts.recenter !== false) {
       KakaoMap.centerInView(App.GEO.getOrigin(), s === "half" ? y : H);
     }
   }
@@ -411,8 +481,8 @@
   document.getElementById("sheet-map-btn").addEventListener("click", () => setState("closed"));
   document.getElementById("search-form").addEventListener("submit", () => {
     searchInput.blur();
-    renderList();
-    if (state === "closed") setState("half");
+    if (state === "closed") setState("half", { recenter: false });   // 내 위치 대신 검색 위치로 이동
+    moveToSearch();
   });
   document.getElementById("sheet-grab").addEventListener("click", () => {
     setState(state === "half" ? "full" : "half");
@@ -472,6 +542,7 @@
       const pos = await App.GEO.locate();
       App.GEO.applyDistances(allItems());
       KakaoMap.setMyPos(pos);
+      resetPaging();
       renderList();
     } catch (err) {
       alert("현재 위치를 가져오지 못했습니다. 브라우저의 위치 권한을 허용해 주세요.");
@@ -484,8 +555,11 @@
     // 화장실 데이터와 샘플 개선 제안(추천순 계산에 사용)을 함께 불러옴
     const [toilets] = await Promise.all([App.loadToilets(), App.Proposals.ready(), App.loadImageRules()]);
     allToilets = toilets;
+    // 범례: A를 어디서 불러왔는지 (실시간 API → 대체 JSON → 둘 다 실패하면 J의 지하철 화장실로 표시)
     document.getElementById("legend-a").lastChild.textContent =
-      App.dataStatus.via === "api" ? "A 서울시 API" : App.dataStatus.via === "json" ? "A 대체 JSON" : "A (불러오기 실패)";
+      App.dataStatus.via === "api" ? "A 서울시 API"
+        : App.dataStatus.via === "json" ? "A 대체 JSON"
+        : App.dataStatus.subwayFromJ ? "지하철: J 데이터로 표시" : "A (불러오기 실패)";
     renderList();
   } catch (err) {
     console.error(err);
@@ -516,11 +590,16 @@
       };
       tryFocus();
       // 처음 들어오면 현재 위치를 한 번 확인해 지도에 표시 (권한 거부 등 실패 시 조용히 넘어감)
-      App.GEO.locate().then((pos) => {
+      // 위치를 먼저 확인(최대 3초)해야 좌표 변환이 '내 주변 구'부터 시작됨
+      const located = App.GEO.locate().then((pos) => {
         App.GEO.applyDistances(allToilets);
         KakaoMap.setMyPos(pos, { center: !focusId }); // 상세에서 넘어온 경우엔 그 화장실 위치 유지
         scheduleRender();
       }).catch(() => {});
+      await Promise.race([located, new Promise((r) => setTimeout(r, 3000))]);
+      // 지하철역 화장실(A) 핀을 카카오맵의 실제 역 위치로 보정 (한 번 찾으면 저장돼서 다음부터는 바로 적용)
+      const refresh = () => { App.GEO.applyDistances(allToilets); scheduleRender(); };
+      KakaoMap.fixStationCoords(allToilets, refresh).then(refresh);
       // 좌표가 없는 J 항목을 주소로 변환 → 변환되는 대로 핀/거리 갱신 (A 항목은 좌표가 이미 있음)
       KakaoMap.geocodeAll(allToilets, () => {
         App.GEO.applyDistances(allToilets);

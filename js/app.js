@@ -4,8 +4,9 @@
    ============================================ */
 
 const App = (() => {
+  const APP_VERSION = "v0.6-20261123-5";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
   const IN_PAGES = location.pathname.includes("/pages/");
-  const DATA_URL = IN_PAGES ? "../data/toilets_seoul_jung.json" : "./data/toilets_seoul_jung.json";
+  const DATA_URL = IN_PAGES ? "../data/toilets_seoul.json" : "./data/toilets_seoul.json";   // J: 서울 전역 25개 구
   const HOME_URL = IN_PAGES ? "../index.html" : "./index.html";
   const LOGO_URL = IN_PAGES ? "../img/logo.svg" : "./img/logo.svg";   // 헤더 로고 아이콘
   const pageUrl = (name) => (IN_PAGES ? `./${name}` : `pages/${name}`);
@@ -16,9 +17,21 @@ const App = (() => {
   /* ---------- 위치/거리 (GEO) ----------
      JSON에는 좌표가 없어서, 카카오 지오코더로 구한 좌표를 LocalStorage에 캐시해 둡니다.
      (js/kakao-map.js가 좌표를 저장하고, 다른 페이지는 캐시를 읽어 거리를 계산합니다) */
-  const GEO_KEY = "pt_geo_v1";       // { [id]: [lat, lng] }
+  const GEO_KEY = "pt_geo_v1";       // { [id]: [lat, lng] }  (좌표를 못 찾은 항목은 null)
   const ORIGIN_KEY = "pt_origin";    // 마지막으로 확인한 내 위치 {lat, lng}
   const DEFAULT_ORIGIN = { lat: 37.5665, lng: 126.9780 }; // 서울시청 (위치 권한 전 기본값)
+  /* 구청 위치(대략) — 좌표 변환 순서를 '내 위치에서 가까운 구'부터 정하는 데 사용 */
+  const GU_CENTER = {
+    "종로구": [37.5735, 126.9790], "중구": [37.5641, 126.9979], "용산구": [37.5326, 126.9905],
+    "성동구": [37.5634, 127.0369], "광진구": [37.5385, 127.0823], "동대문구": [37.5744, 127.0396],
+    "중랑구": [37.6066, 127.0927], "성북구": [37.5894, 127.0167], "강북구": [37.6396, 127.0257],
+    "도봉구": [37.6688, 127.0471], "노원구": [37.6542, 127.0568], "은평구": [37.6027, 126.9291],
+    "서대문구": [37.5791, 126.9368], "마포구": [37.5663, 126.9019], "양천구": [37.5170, 126.8665],
+    "강서구": [37.5509, 126.8495], "구로구": [37.4954, 126.8874], "금천구": [37.4569, 126.8955],
+    "영등포구": [37.5264, 126.8962], "동작구": [37.5124, 126.9393], "관악구": [37.4784, 126.9516],
+    "서초구": [37.4837, 127.0324], "강남구": [37.5172, 127.0473], "송파구": [37.5145, 127.1059],
+    "강동구": [37.5301, 127.1238],
+  };
   const GEO = (() => {
     const read = (k, fb) => { try { return JSON.parse(localStorage.getItem(k)) || fb; } catch { return fb; } };
     const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -32,15 +45,44 @@ const App = (() => {
     }
     const cache = () => read(GEO_KEY, {});
     const saveCache = (c) => write(GEO_KEY, c);
+    /* 주소로 좌표를 '정말 못 찾은' 곳 { [id]: 기록 시각 } — 일주일 동안은 다시 시도하지 않음.
+       (카카오 요청 제한 같은 일시적 오류는 여기에 넣지 않고 나중에 다시 시도) */
+    const MISS_KEY = "pt_geo_miss_v2";
+    const MISS_TTL = 7 * 86400000;
+    const missCache = () => read(MISS_KEY, {});
+    const saveMissCache = (c) => write(MISS_KEY, c);
+    const isRecentMiss = (c, id) => !!c[id] && Date.now() - c[id] < MISS_TTL;
+    /* 지하철역 위치 보정 캐시 { "망원|6호선": [lat, lng] | null }
+       서울교통공사 데이터의 좌표는 역마다 하나뿐이고 실제 역에서 수백 m 벗어난 경우가 있어서
+       (예: 망원역 → 망원시장 쪽), 카카오맵의 역 위치로 옮겨 씁니다 (js/kakao-map.js fixStationCoords) */
+    const STATION_KEY = "pt_station_v1";
+    const stationKey = (t) => `${t.station}|${t.lineName || ""}`;
+    const stationCache = () => read(STATION_KEY, {});
+    const saveStationCache = (c) => write(STATION_KEY, c);
+    function applyStationFix(t, c) {
+      const p = c[stationKey(t)];
+      if (!p) return;
+      if (t.dataLat === undefined) { t.dataLat = t.lat; t.dataLng = t.lng; }   // 원래 데이터 좌표는 보관
+      t.lat = p[0]; t.lng = p[1];
+    }
     function applyCache(list) {
-      const c = cache();
-      list.forEach((t) => { if (c[t.id]) { t.lat = c[t.id][0]; t.lng = c[t.id][1]; } });
+      const c = cache(), s = stationCache();
+      list.forEach((t) => {
+        if (t.source === "api") applyStationFix(t, s);
+        else if (t.lat == null && c[t.id]) { t.lat = c[t.id][0]; t.lng = c[t.id][1]; }
+      });
     }
     function applyDistances(list) {
       const o = getOrigin();
       list.forEach((t) => {
         t.distanceM = t.lat != null && t.lng != null ? Math.round(haversine(o, t)) : null;
       });
+    }
+    /* 좌표가 아직 없는 항목의 '대략 거리' (그 구의 구청까지) — 좌표 변환 순서 정하기용 */
+    function roughDistance(t, o = getOrigin()) {
+      if (t.lat != null && t.lng != null) return haversine(o, t);
+      const c = GU_CENTER[t.district || t.area];
+      return c ? haversine(o, { lat: c[0], lng: c[1] }) : 1e9;
     }
     function locate() {
       return new Promise((resolve, reject) => {
@@ -52,11 +94,14 @@ const App = (() => {
         );
       });
     }
-    return { getOrigin, setOrigin, haversine, cache, saveCache, applyCache, applyDistances, locate, DEFAULT_ORIGIN };
+    return {
+      getOrigin, setOrigin, haversine, cache, saveCache, applyCache, applyDistances, roughDistance, locate, DEFAULT_ORIGIN,
+      stationKey, stationCache, saveStationCache, applyStationFix, missCache, saveMissCache, isRecentMiss,
+    };
   })();
 
   /* ---------- 데이터 로드 ----------
-     J: data/toilets_seoul_jung.json(서울 중구·종로구 200건)을 불러와 화면에서 쓰는 형태로 가공합니다.
+     J: data/toilets_seoul.json(서울시 공중화장실 25개 구 전체)을 불러와 화면에서 쓰는 형태로 가공합니다.
      A: 서울시 API(지하철 역사 화장실)는 아래 normalizeApi()에서 같은 형태로 맞춥니다.
      ※ fetch()가 필요하므로 파일 더블클릭(file://)이 아니라 로컬 서버/GitHub Pages로 열어야 합니다. */
   function parseHours(raw) {
@@ -86,17 +131,24 @@ const App = (() => {
       genderSeparated: (r.maleToilet || 0) + (r.maleUrinal || 0) > 0 && (r.femaleToilet || 0) > 0,
       ...parseHours(r.openHours),
       status: "open",                            // 공공데이터 등재 = 개방. (서울시 API 항목은 'api')
-      lat: null, lng: null, distanceM: null,
+      // tools/add_coords.py로 JSON에 좌표를 미리 넣어 두면 그대로 사용 (없으면 브라우저에서 주소 → 좌표 변환)
+      lat: typeof r.lat === "number" ? r.lat : null,
+      lng: typeof r.lng === "number" ? r.lng : null,
+      distanceM: null,
     };
   }
 
   /* ---------- A: 서울시 열린데이터광장 '역사공중화장실정보' (tbTrfcSttnToilet) ----------
-     실시간 API를 먼저 시도하고, 안 되면 data/toilets_subway.json(같은 항목명)으로 대신합니다. */
+     1) 실시간 API를 먼저 시도
+     2) 안 되면 data/toilets_subway.json(API와 같은 항목명, 좌표 포함)으로 대신
+     3) 그것도 안 되면 A 없이, J(toilets_seoul.json)에 들어 있는 지하철역 화장실을 그대로 보여 줌 */
   const API_BASE = "http://openapi.seoul.go.kr:8088";   // 서울시 API는 http만 지원
   const SUBWAY_JSON_URL = IN_PAGES ? "../data/toilets_subway.json" : "./data/toilets_subway.json";
   // A는 서울 전체 역사 화장실을 모두 사용합니다 (범위 제한 없음)
-  const HIDE_SUBWAY_DUP = true;                          // J 중 지하철역 화장실은 A로 대체(숨김). false면 J도 모두 표시
-  const dataStatus = { via: null, reason: "" };          // via: "api" | "json"
+  const HIDE_SUBWAY_DUP = true;                          // A가 있으면 J의 같은 역(서울교통공사) 화장실은 숨김. false면 J도 모두 표시
+  /* via: "api"(실시간) | "json"(대체 JSON) | null(A 실패)
+     subwayFromJ: A를 못 불러와 J의 지하철역 화장실을 대신 보여 주는 중이면 true */
+  const dataStatus = { via: null, reason: "", subwayFromJ: false };
 
   const num = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
   const yes = (v) => String(v || "").trim().toUpperCase() === "Y";
@@ -174,8 +226,15 @@ const App = (() => {
     }
   }
 
-  /* J(공공화장실 JSON) 중 지하철역 화장실은 A의 자세한 정보로 대체 (이름이 '○○역(…)'으로 시작하는 것) */
+  /* J(공공화장실 JSON) 중 지하철역 화장실은 A의 자세한 정보로 대체.
+     - toilets_seoul.json에는 변환할 때 붙여 둔 isSubway · subwayOperator · subwayStation이 있음
+     - A는 서울교통공사(1~8호선) 데이터라서, 같은 역이라도 9호선·코레일·우이신설 화장실은 숨기지 않음 */
   function isSubwayDup(t, stations) {
+    if (t.isSubway) {
+      const sameOperator = !t.subwayOperator || t.subwayOperator === "서울교통공사";
+      return sameOperator && !!t.subwayStation && stations.has(t.subwayStation);
+    }
+    // (예전 형식 JSON 대비) 이름이 '○○역(…)'으로 시작하는 것
     const m = String(t.name).match(/^(.+?)역\s*(\(|화장실|공중화장실|$)/);
     if (!m) return false;
     const st = m[1] === "DDP" ? "동대문역사문화공원" : m[1];
@@ -190,11 +249,18 @@ const App = (() => {
         if (j.status === "rejected" && a.status === "rejected") throw j.reason;
         const jList = j.status === "fulfilled" ? j.value : [];
         const aList = a.status === "fulfilled" ? a.value.map(normalizeApi) : [];
-        if (a.status === "rejected") { dataStatus.via = null; dataStatus.reason = String(a.reason); }
+        if (a.status === "rejected") {
+          dataStatus.via = null; dataStatus.reason = String(a.reason);
+          console.warn("[App] 지하철 화장실은 J(toilets_seoul.json)에 있는 데이터로 표시합니다:", dataStatus.reason);
+        }
+        dataStatus.subwayFromJ = aList.length === 0 && jList.some((t) => t.isSubway);
         const stations = new Set(aList.map((t) => t.station));
         const list = jList.filter((t) => !HIDE_SUBWAY_DUP || !isSubwayDup(t, stations)).concat(aList);
         GEO.applyCache(list);
         GEO.applyDistances(list);
+        // 지금 어떤 데이터로 동작 중인지 콘솔에 표시 (예전 파일이 캐시돼 있는지 확인용)
+        console.info(`[Restie ${APP_VERSION}] J ${jList.length}건(${new Set(jList.map((t) => t.district)).size}개 구, ${DATA_URL}) · ` +
+          `A ${aList.length}건(${dataStatus.via || "실패"}) · 화면 표시 ${list.length}건`);
         return list;
       })().catch((e) => { loading = null; throw e; });
     }
@@ -314,11 +380,73 @@ const App = (() => {
     return t.openTime === "00:00" && t.closeTime === "24:00";
   }
 
-  /* ---------- 계정 (데모용: 브라우저 LocalStorage 기반) ----------
-     실제 서비스에서는 서버 인증(API)으로 교체해야 합니다. */
+  /* ---------- 구글 시트 백엔드 (Google Apps Script 웹 앱) ----------
+     js/config.js 의 window.SHEET_API_URL 이 있으면 회원·개선 제안을 구글 시트에 저장합니다.
+     비어 있으면 예전처럼 이 브라우저(LocalStorage)에만 저장하는 데모 모드입니다.
+     ※ POST는 Content-Type을 text/plain으로 보내야 브라우저가 사전 요청(CORS preflight)을 하지 않아 Apps Script와 통신됩니다. */
+  const sheetUrl = () => String(window.SHEET_API_URL || "").trim();
+  const useSheet = () => sheetUrl().length > 0;
+  async function sheetCall(method, payload) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const res = method === "GET"
+        ? await fetch(`${sheetUrl()}?action=${encodeURIComponent(payload)}`, { signal: ctrl.signal })
+        : await fetch(sheetUrl(), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload), signal: ctrl.signal });
+      if (!res.ok) throw new Error("서버 응답 오류 (HTTP " + res.status + ")");
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "요청을 처리하지 못했어요");
+      return data;
+    } catch (err) {
+      if (err.name === "AbortError") throw new Error("서버 응답이 늦어요. 잠시 뒤 다시 시도해 주세요");
+      if (err instanceof TypeError) throw new Error("서버에 연결하지 못했어요. 네트워크를 확인해 주세요");
+      throw err;
+    } finally { clearTimeout(timer); }
+  }
+
+  /* ---------- 계정 ----------
+     · 구글 시트 모드: 가입·로그인은 서버(Apps Script)가 처리. 로그인하면 받은 토큰과 사용자 정보만 이 브라우저(pt_sheet_session)에 둠
+     · 데모 모드: 브라우저 LocalStorage(pt_users, pt_session)에 저장 */
   const USERS_KEY = "pt_users";
   const SESSION_KEY = "pt_session";
-  const Auth = (() => {
+  const SHEET_SESSION_KEY = "pt_sheet_session";   // { token, user: { id, email, nickname, role } }
+  const SheetAuth = (() => {
+    const read = () => { try { return JSON.parse(localStorage.getItem(SHEET_SESSION_KEY)); } catch { return null; } };
+    const save = (s) => { try { s ? localStorage.setItem(SHEET_SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SHEET_SESSION_KEY); } catch {} };
+    const token = () => (read() || {}).token || null;
+    const currentUser = () => (read() || {}).user || null;
+    async function signup({ nickname, email, password }) {
+      try { await sheetCall("POST", { action: "signup", nickname, email, password }); return { ok: true }; }
+      catch (err) { return { ok: false, error: err.message }; }
+    }
+    async function login({ email, password }) {
+      try {
+        const d = await sheetCall("POST", { action: "login", email, password });
+        save({ token: d.token, user: d.user });
+        return { ok: true };
+      } catch (err) { return { ok: false, error: err.message }; }
+    }
+    function logout() {
+      const t = token();
+      save(null);
+      if (t) sheetCall("POST", { action: "logout", token: t }).catch(() => {});   // 서버의 토큰도 지움 (기다리지 않음)
+    }
+    /* 서버에 내 정보를 다시 물어봄: 관리자 권한이 바뀌었거나 로그인이 만료됐을 때 맞춤 */
+    async function refresh() {
+      const t = token();
+      if (!t) return null;
+      try {
+        const d = await sheetCall("POST", { action: "me", token: t });
+        save({ token: t, user: d.user });
+        return d.user;
+      } catch (err) {
+        if (/로그인이 필요/.test(err.message)) save(null);   // 만료된 토큰이면 로그아웃 상태로
+        return currentUser();
+      }
+    }
+    return { currentUser, signup, login, logout, refresh, token, remote: true };
+  })();
+  const LocalAuth = (() => {
     const readUsers = () => { try { return JSON.parse(localStorage.getItem(USERS_KEY)) || []; } catch { return []; } };
     const writeUsers = (u) => localStorage.setItem(USERS_KEY, JSON.stringify(u));
     const norm = (e) => String(e || "").trim().toLowerCase();
@@ -333,7 +461,7 @@ const App = (() => {
     function currentUser() {
       const email = localStorage.getItem(SESSION_KEY);
       const u = email && readUsers().find((x) => x.email === email);
-      return u ? { nickname: u.nickname, email: u.email } : null;
+      return u ? { id: u.email, nickname: u.nickname, email: u.email, role: null } : null;
     }
     async function signup({ nickname, email, password, confirm }) {
       nickname = String(nickname || "").trim(); email = norm(email);
@@ -358,13 +486,15 @@ const App = (() => {
       return { ok: true };
     }
     function logout() { localStorage.removeItem(SESSION_KEY); }
-    return { currentUser, signup, login, logout };
+    return { currentUser, signup, login, logout, refresh: async () => currentUser(), token: () => null, remote: false };
   })();
+  const Auth = useSheet() ? SheetAuth : LocalAuth;
 
-  /* ---------- 개선 제안 (데모용: 브라우저 LocalStorage 기반) ----------
+  /* ---------- 개선 제안 ----------
      kind: "comfort"(불편 개선) | "info"(정보 수정)
      status: "pending"(검토 대기) | "done"(반영 완료) | "rejected"(반려)
-     실제 서비스에서는 서버에 저장하고 담당자가 검토 상태를 바꿔야 합니다. */
+     · 데모 모드(LocalProposals): 이 브라우저 LocalStorage(pt_proposals)에 저장
+     · 구글 시트 모드(SheetProposals, 아래): Apps Script를 거쳐 구글 시트 proposals 탭에 저장 */
   const PROPOSAL_KEY = "pt_proposals";
 
   /* ---------- 시연용 샘플 제안 ----------
@@ -404,7 +534,7 @@ const App = (() => {
     };
   }
 
-  const Proposals = (() => {
+  const LocalProposals = (() => {
     const STATUS = { pending: "검토 대기", done: "반영 완료", rejected: "반려" };
     const KIND = { comfort: "불편 개선", info: "정보 수정" };
     const readRaw = () => { try { return JSON.parse(localStorage.getItem(PROPOSAL_KEY)) || []; } catch { return []; } };
@@ -455,9 +585,55 @@ const App = (() => {
     function clear() { write([]); }
     /* 샘플 제안만 처음 상태로 다시 넣기 (사용자가 쓴 제안은 유지) */
     function resetSamples() { return seedSamples(true); }
-    seedSamples(false);   // 어느 화면이든 처음 열리면 바로 샘플을 넣기 시작
-    return { list, ready, add, remove, update, clear, resetSamples, STATUS, KIND };
+    if (!useSheet()) seedSamples(false);   // (데모 모드) 어느 화면이든 처음 열리면 바로 샘플을 넣기 시작
+    return { list, ready, add, remove, update, clear, resetSamples, STATUS, KIND, remote: false };
   })();
+
+  /* ---------- 개선 제안: 구글 시트 모드 ----------
+     화면들은 list()를 바로(동기) 부르기 때문에, ready()에서 서버의 제안 목록을 한 번 받아 두고 list()는 그 사본을 돌려줌.
+     add · update · remove 는 서버에 저장한 뒤 사본도 고치고, 결과를 Promise로 돌려줌 (실패하면 오류 메시지와 함께 throw). */
+  const SheetProposals = (() => {
+    const STATUS = LocalProposals.STATUS, KIND = LocalProposals.KIND;
+    let cache = [], loading = null;
+    function ready(force) {
+      if (!loading || force) {
+        loading = sheetCall("GET", "list")
+          .then((d) => { cache = d.proposals || []; })
+          .catch((err) => { console.warn("[App] 구글 시트에서 개선 제안을 불러오지 못했습니다:", err.message || err); });
+      }
+      return loading;
+    }
+    const list = () => cache.slice();
+    async function add(p) {
+      const d = await sheetCall("POST", { action: "addProposal", token: Auth.token(), proposal: p });
+      cache.unshift(d.proposal);
+      return d.proposal;
+    }
+    async function update(id, patch) {
+      const body = {};
+      Object.keys(patch).forEach((k) => (body[k] = patch[k] === undefined ? "" : patch[k]));   // undefined = 지우기
+      const d = await sheetCall("POST", { action: "updateProposal", token: Auth.token(), id, patch: body });
+      cache = cache.map((p) => (p.id === id ? d.proposal : p));
+      return d.proposal;
+    }
+    async function remove(id) {
+      await sheetCall("POST", { action: "removeProposal", token: Auth.token(), id });
+      cache = cache.filter((p) => p.id !== id);
+    }
+    /* 관리자: 샘플 제안(data/proposals_sample.json)을 시트에 넣기 — 브라우저 콘솔에서 App.Proposals.seedSamplesToSheet() */
+    async function seedSamplesToSheet() {
+      const res = await fetch(SAMPLE_URL);
+      const raw = await res.json();
+      const now = Date.now();
+      const d = await sheetCall("POST", { action: "seedSamples", token: Auth.token(), samples: raw.map((s) => buildSample(s, now)) });
+      await ready(true);
+      return d.count;
+    }
+    const unsupported = () => { throw new Error("구글 시트 모드에서는 지원하지 않아요"); };
+    ready();   // 어느 화면이든 처음 열리면 바로 불러오기 시작
+    return { list, ready, add, remove, update, clear: unsupported, resetSamples: unsupported, seedSamplesToSheet, STATUS, KIND, remote: true };
+  })();
+  const Proposals = useSheet() ? SheetProposals : LocalProposals;
 
   /* HTML 이스케이프 (사용자 입력·데이터를 innerHTML에 넣을 때) */
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -558,7 +734,7 @@ const App = (() => {
   }
 
   return {
-    IN_PAGES, pageUrl, HOME_URL,
+    APP_VERSION, IN_PAGES, pageUrl, HOME_URL,
     loadToilets, distLabel, GEO, dataStatus, srcTag, placeHtml, MALE_ICON, FEMALE_ICON,
     loadImageRules, imagesOf,
     getFavorites, isFavorite, toggleFavorite,

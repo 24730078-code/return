@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 개선 보드</title>
-<link rel="stylesheet" href="../css/style.css">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/style.css?v=20261123-5">
 </head>
 <body>
 <div class="app propose-app board-app">
@@ -73,7 +74,8 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="../js/app.js"></script>
+<script src="../js/config.js?v=20261123-5"></script>
+<script src="../js/app.js?v=20261123-5"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "dashboard");
@@ -216,7 +218,7 @@
 
   async function init() {
     try {
-      toilets = await App.loadToilets();
+      [toilets] = await Promise.all([App.loadToilets(), App.Proposals.ready()]);   // 제안 목록(구글 시트 모드면 서버)도 함께
       document.getElementById("error-state").hidden = true;
       setupBoard();
     } catch (err) {

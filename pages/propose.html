@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 개선 제안</title>
-<link rel="stylesheet" href="../css/style.css">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/style.css?v=20261123-5">
 </head>
 <body>
 <div class="app propose-app">
@@ -95,7 +96,7 @@
       <button type="button" class="btn-primary" id="info-submit">정보 수정 제안 제출하기</button>
     </div>
 
-    <p class="dash-note">※ 데모 버전이라 제안은 이 브라우저에만 저장돼요. 실서비스에서는 위치·사진 제보 동의, 검토 절차, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.</p>
+    <p class="dash-note" id="storage-note">※ 데모 버전이라 제안은 이 브라우저에만 저장돼요. 실서비스에서는 위치·사진 제보 동의, 검토 절차, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.</p>
 
     <div class="state-block" id="error-state" hidden>
       <div class="state-icon">⟳</div>
@@ -109,10 +110,15 @@
 </div>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script src="../js/app.js"></script>
+<script src="../js/config.js?v=20261123-5"></script>
+<script src="../js/app.js?v=20261123-5"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "propose");
+  if (App.Proposals.remote) {   // 구글 시트에 저장하는 경우 안내 문구도 맞춤
+    document.getElementById("storage-note").textContent =
+      "※ 제출한 제안은 운영 시트에 저장되고 담당자가 검토해요. 사진 자체는 저장하지 않아요. 실서비스에서는 위치·사진 제보 동의, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.";
+  }
   const esc = App.esc;
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
@@ -429,10 +435,23 @@
     renderAll();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  function done(item) {
-    if (!item) { alert("저장 공간이 부족해 제안을 저장하지 못했어요."); return; }
-    resetForm();
-    snack("제안을 제출했어요. 마이페이지에서 확인할 수 있어요");
+  /* 제출: 데모 모드는 바로, 구글 시트 모드는 서버 응답을 기다림 (그동안 버튼을 막아 두 번 저장되지 않게) */
+  async function done(kind, makeItem) {
+    const btn = $(`${kind}-submit`);
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "제출하는 중…";
+    try {
+      const item = await makeItem();
+      if (!item) throw new Error("저장 공간이 부족해 제안을 저장하지 못했어요.");
+      resetForm();
+      snack("제안을 제출했어요. 마이페이지에서 확인할 수 있어요");
+    } catch (err) {
+      showError(kind, err.message || "제안을 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
   $("comfort-submit").addEventListener("click", () => {
     const t = current();
@@ -442,7 +461,7 @@
     const body = textEl.value.trim();
     if (!body) return showError("comfort", "제안 내용을 적어 주세요.", textEl);
     const list = [...ideas].map((k) => IDEAS[k].label);
-    done(App.Proposals.add({
+    done("comfort", () => App.Proposals.add({
       kind: "comfort", toiletId: t.id, toiletName: t.name, area: t.area,
       title: `${t.name} · ${list[0]}${list.length > 1 ? ` 외 ${list.length - 1}건` : ""}`,
       persona: PERSONAS[persona].name, ideas: list, body, hasPhoto: photo.comfort, photoCount: photos.comfort.length,
@@ -465,7 +484,7 @@
     if (it.type === "issue" && !memo) return showError("info", "어떤 상황인지 설명을 적어 주세요.", $("info-memo"));
     const cur = currentValue(t, infoItem);
     const checkedDate = $("info-date").value || today();
-    done(App.Proposals.add({
+    done("info", () => App.Proposals.add({
       kind: "info", toiletId: t.id, toiletName: t.name, area: t.area,
       title: `${t.name} · ${it.label} ${it.type === "issue" ? "제보" : "정보 수정"}`,
       item: it.label, current: cur === null ? "" : (cur || "정보 없음"), actual, checkedDate, hasPhoto: photo.info, photoCount: photos.info.length,
