@@ -148,7 +148,7 @@
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
 <script src="../js/config.js?v=20261130-2"></script>
-<script src="../js/app.js?v=20261130-2"></script>
+<script src="../js/app.js?v=20261130-3"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "my");
@@ -763,6 +763,15 @@
   renderFavorites();
   renderRecent();
   App.enableDragScroll($("recent-list"));   // 최근 본 화장실: 손가락(터치)·마우스로 옆으로 넘기기
+
+  /* 뒤로가기로 돌아왔거나 다른 탭에서 저장값이 바뀌면(js/app.js가 'restie:sync'를 보냄)
+     즐겨찾기 · 최근 본 · 내 이용 상황을 저장값에서 다시 읽어 그림 */
+  window.addEventListener("restie:sync", () => {
+    myPersona = PERSONAS[store.get(K_PERSONA)] ? store.get(K_PERSONA) : null;
+    renderFavorites();
+    renderRecent();
+    renderAccount();
+  });   // 최근 본 화장실: 손가락(터치)·마우스로 옆으로 넘기기
 })();
 </script>
 </body>

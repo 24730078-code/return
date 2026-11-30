@@ -4,7 +4,7 @@
    ============================================ */
 
 const App = (() => {
-  const APP_VERSION = "v0.6-20261130-2";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
+  const APP_VERSION = "v0.7-20261130-3";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
   const IN_PAGES = location.pathname.includes("/pages/");
   const DATA_URL = IN_PAGES ? "../data/toilets_seoul.json" : "./data/toilets_seoul.json";   // J: 서울 전역 25개 구
   const HOME_URL = IN_PAGES ? "../index.html" : "./index.html";
@@ -348,9 +348,13 @@ const App = (() => {
   }
 
   /* ---------- LocalStorage ---------- */
+  /* 저장값 읽기: 처음 방문(값 없음) · JSON이 깨짐 · 배열이 아닌 모양으로 바뀜 → 모두 빈 목록으로 처리.
+     배열이어도 모양이 맞지 않는 항목(숫자 · null 등)은 빼고 씀 */
   function getFavorites() {
-    try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; }
-    catch { return []; }
+    try {
+      const v = JSON.parse(localStorage.getItem(FAV_KEY));
+      return Array.isArray(v) ? v.filter((id) => typeof id === "string" && id) : [];
+    } catch { return []; }
   }
   function isFavorite(id) { return getFavorites().includes(id); }
   function toggleFavorite(id) {
@@ -364,8 +368,12 @@ const App = (() => {
   function clearFavorites() { try { localStorage.removeItem(FAV_KEY); } catch {} }
 
   function getRecent() {
-    try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; }
-    catch { return []; }
+    try {
+      const v = JSON.parse(localStorage.getItem(RECENT_KEY));
+      return Array.isArray(v)
+        ? v.filter((r) => r && typeof r.id === "string" && r.id).map((r) => ({ id: r.id, viewedAt: Number(r.viewedAt) || Date.now() }))
+        : [];
+    } catch { return []; }
   }
   function addRecent(id) {
     let list = getRecent().filter((r) => r.id !== id);
@@ -740,8 +748,32 @@ const App = (() => {
     };
   }
   const renderHeaders = () => document.querySelectorAll(".pp-brand").forEach(renderHeader);
-  // 로그인하고 '뒤로가기'로 돌아왔을 때(페이지 캐시) 헤더의 로그인 상태를 다시 맞춤
-  window.addEventListener("pageshow", (e) => { if (e.persisted) renderHeaders(); });
+  /* ---------- 다른 화면 · 다른 탭에서 바뀐 개인화 상태를 지금 화면에 반영 ----------
+     브라우저 '뒤로가기'로 돌아오면 예전 화면을 그대로 꺼내 보여 줘서(페이지 캐시) 저장값이 바뀌었어도 화면은 그대로였다.
+     (예: 상세에서 즐겨찾기 → 뒤로가기 → 지도 목록의 별이 예전 모양)
+     → 돌아왔을 때(pageshow) · 다른 탭에서 저장값이 바뀌었을 때(storage) 저장값을 다시 읽어 그림.
+       · 별 버튼(.fav-toggle[data-id], 상세 헤더 별)은 여기서 바로 맞춤
+       · 모아 보는 화면(마이페이지 즐겨찾기 · 최근 본 등)은 'restie:sync' 이벤트를 받아 다시 그림 */
+  function syncFavoriteButtons() {
+    const favs = new Set(getFavorites());
+    const paint = (b, on) => { b.classList.toggle("active", on); b.textContent = on ? "★" : "☆"; };
+    document.querySelectorAll(".fav-toggle[data-id]").forEach((b) => paint(b, favs.has(b.dataset.id)));
+    const star = document.getElementById("fav-star");                 // 상세 헤더 별 (주소의 ?id= 화장실)
+    const id = new URLSearchParams(location.search).get("id");
+    if (star && !star.hidden && id) {
+      const on = favs.has(id);
+      paint(star, on);
+      star.setAttribute("aria-pressed", on ? "true" : "false");
+      star.setAttribute("aria-label", on ? "즐겨찾기에서 제거" : "즐겨찾기에 저장");
+    }
+  }
+  function syncPersonalState() {
+    renderHeaders();                                       // 로그인 상태 (다른 화면에서 로그인 · 로그아웃)
+    syncFavoriteButtons();
+    window.dispatchEvent(new Event("restie:sync"));
+  }
+  window.addEventListener("pageshow", (e) => { if (e.persisted) syncPersonalState(); });
+  window.addEventListener("storage", (e) => { if (!e.key || e.key.startsWith("pt_")) syncPersonalState(); });
 
   /* ---------- 헤더/탭바 ---------- */
   function renderTabbar(mountEl, active) {
