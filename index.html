@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 홈</title>
 <link rel="icon" href="./img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./css/style.css?v=20261123-5">
+<link rel="stylesheet" href="./css/style.css?v=20261130-2">
 <style>
   /* 목록이 올라와 있을 때 지도에서 고른 화장실: 목록 맨 위에 따로 보여 주고, 기본 목록과는 선으로 구분 */
   .sheet-picked { display: flex; flex-direction: column; gap: 10px; }
@@ -84,9 +84,9 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="./js/config.js?v=20261123-5"></script>
-<script src="./js/app.js?v=20261123-5"></script>
-<script src="./js/kakao-map.js?v=20261123-5"></script>
+<script src="./js/config.js?v=20261130-2"></script>
+<script src="./js/app.js?v=20261130-2"></script>
+<script src="./js/kakao-map.js?v=20261130-2"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "home");
@@ -306,7 +306,12 @@
   }
 
   let listTotal = 0;   // 지금 조건에 맞는 전체 개수 (스크롤로 더 불러올 때 사용)
+  let dataReady = false;   // 화장실 데이터를 다 받아 왔는지 (받기 전에는 '불러오는 중' 표시)
   function renderList() {
+    if (!dataReady && !loadFailed) {
+      listEl.innerHTML = `<div class="state-block"><div class="state-sub">화장실 정보를 불러오는 중…</div></div>`;
+      return;
+    }
     const list = filtered();
     listTotal = list.length;
     KakaoMap.showMarkers(list);
@@ -463,7 +468,7 @@
     if (changed) {
       if (s === "closed") { picked = null; shown = PAGE; }                         // 목록을 내리면 고른 화장실 해제 · 처음부터
       else if (!picked && selected && !pinCard.hidden) picked = selected;         // 핀 카드가 떠 있던 화장실은 목록 맨 위로
-      if (allToilets.length) renderList();
+      renderList();
     }
     // 목록을 올리거나(절반) 내릴 때: 내 위치가 '지금 보이는 지도 영역'의 가운데에 오도록 다시 맞춤
     // (절반이면 시트 위쪽 남은 영역, 닫히면 지도 전체. 전체 화면일 때는 지도가 안 보이므로 그대로)
@@ -549,12 +554,41 @@
     }
   });
 
-  /* ---------- 데이터 + 카카오맵 ---------- */
+  /* ---------- 데이터 + 카카오맵 ----------
+     예전에는 화장실 데이터 · 개선 제안(구글 시트) · 이미지 규칙을 모두 받은 뒤에야 지도를 띄워서,
+     서울시 API나 Apps Script 응답이 늦으면 지도 자리가 한참 비어 있었다.
+     → 지도는 바로 띄우고, 데이터는 도착하는 대로 핀과 목록을 채움 */
   const noteEl = document.getElementById("map-note");
+  setState("closed");
+
+  const mapReady = (async () => {
+    if (!KakaoMap.hasKey()) {
+      noteEl.innerHTML = "카카오 JavaScript 키가 비어 있어요<br><small>js/config.js 에 키를 입력하면 지도가 표시됩니다</small>";
+      return false;
+    }
+    try {
+      await KakaoMap.init({
+        el: document.getElementById("kakao-map"),
+        center: App.GEO.getOrigin(),
+        onSelect: onPinClick,
+        onMapClick: onMapClick,
+      });
+      noteEl.hidden = true;
+      return true;
+    } catch (err) {
+      console.error(err);
+      noteEl.innerHTML = "지도를 불러오지 못했어요<br><small>키 값과 카카오 콘솔의 사이트 도메인 등록을 확인해 주세요</small>";
+      return false;
+    }
+  })();
+  // 처음 들어오면 현재 위치를 한 번 확인 (권한 거부 등 실패 시 조용히 넘어감)
+  const located = App.GEO.locate().catch(() => null);
+
   try {
-    // 화장실 데이터와 샘플 개선 제안(추천순 계산에 사용)을 함께 불러옴
-    const [toilets] = await Promise.all([App.loadToilets(), App.Proposals.ready(), App.loadImageRules()]);
+    // 화장실 데이터와 이미지 규칙을 함께 불러옴 (개선 제안은 아래에서 따로, 기다리지 않음)
+    const [toilets] = await Promise.all([App.loadToilets(), App.loadImageRules()]);
     allToilets = toilets;
+    dataReady = true;
     // 범례: A를 어디서 불러왔는지 (실시간 API → 대체 JSON → 둘 다 실패하면 J의 지하철 화장실로 표시)
     document.getElementById("legend-a").lastChild.textContent =
       App.dataStatus.via === "api" ? "A 서울시 API"
@@ -566,51 +600,38 @@
     loadFailed = true;
     renderList();
   }
-  setState("closed");
+  // 개선 제안(추천순 · 반영 완료된 시설 정보에 사용)은 도착하면 목록을 다시 그림
+  App.Proposals.ready().then(() => { if (allToilets.length) scheduleRender(); });
 
-  if (!KakaoMap.hasKey()) {
-    noteEl.innerHTML = "카카오 JavaScript 키가 비어 있어요<br><small>js/config.js 에 키를 입력하면 지도가 표시됩니다</small>";
-  } else {
-    try {
-      await KakaoMap.init({
-        el: document.getElementById("kakao-map"),
-        center: App.GEO.getOrigin(),
-        onSelect: onPinClick,
-        onMapClick: onMapClick,
-      });
-      noteEl.hidden = true;
-      renderList();
-      // 상세 페이지에서 지도를 눌러 넘어온 경우: 그 화장실 위치로 이동하고 핀 카드를 보여 준다
-      const focusId = new URLSearchParams(location.search).get("focus");
-      let focused = false;
-      const tryFocus = () => {
-        if (!focusId || focused) return;
-        const t = allToilets.find((x) => x.id === focusId);
-        if (t && KakaoMap.focusOn(t, 3)) { focused = true; showPinCard(t); }
-      };
-      tryFocus();
-      // 처음 들어오면 현재 위치를 한 번 확인해 지도에 표시 (권한 거부 등 실패 시 조용히 넘어감)
-      // 위치를 먼저 확인(최대 3초)해야 좌표 변환이 '내 주변 구'부터 시작됨
-      const located = App.GEO.locate().then((pos) => {
-        App.GEO.applyDistances(allToilets);
-        KakaoMap.setMyPos(pos, { center: !focusId }); // 상세에서 넘어온 경우엔 그 화장실 위치 유지
-        scheduleRender();
-      }).catch(() => {});
-      await Promise.race([located, new Promise((r) => setTimeout(r, 3000))]);
-      // 지하철역 화장실(A) 핀을 카카오맵의 실제 역 위치로 보정 (한 번 찾으면 저장돼서 다음부터는 바로 적용)
-      const refresh = () => { App.GEO.applyDistances(allToilets); scheduleRender(); };
-      KakaoMap.fixStationCoords(allToilets, refresh).then(refresh);
-      // 좌표가 없는 J 항목을 주소로 변환 → 변환되는 대로 핀/거리 갱신 (A 항목은 좌표가 이미 있음)
-      KakaoMap.geocodeAll(allToilets, () => {
-        App.GEO.applyDistances(allToilets);
-        scheduleRender();
-        tryFocus();
-      }).then(() => { App.GEO.applyDistances(allToilets); scheduleRender(); tryFocus(); });
-    } catch (err) {
-      console.error(err);
-      noteEl.innerHTML = "지도를 불러오지 못했어요<br><small>키 값과 카카오 콘솔의 사이트 도메인 등록을 확인해 주세요</small>";
-    }
-  }
+  if (!(await mapReady) || loadFailed) return;
+  renderList();
+  // 상세 페이지에서 지도를 눌러 넘어온 경우: 그 화장실 위치로 이동하고 핀 카드를 보여 준다
+  const focusId = new URLSearchParams(location.search).get("focus");
+  let focused = false;
+  const tryFocus = () => {
+    if (!focusId || focused) return;
+    const t = allToilets.find((x) => x.id === focusId);
+    if (t && KakaoMap.focusOn(t, 3)) { focused = true; showPinCard(t); }
+  };
+  tryFocus();
+  // 내 위치를 지도에 표시 (위치를 먼저 확인(최대 3초)해야 좌표 변환이 '내 주변 구'부터 시작됨)
+  const pos = await Promise.race([located, new Promise((r) => setTimeout(() => r(null), 3000))]);
+  const showMe = (p) => {
+    if (!p) return;
+    App.GEO.applyDistances(allToilets);
+    KakaoMap.setMyPos(p, { center: !focusId }); // 상세에서 넘어온 경우엔 그 화장실 위치 유지
+    scheduleRender();
+  };
+  if (pos) showMe(pos); else located.then(showMe);
+  // 지하철역 화장실(A) 핀을 카카오맵의 실제 역 위치로 보정 (한 번 찾으면 저장돼서 다음부터는 바로 적용)
+  const refresh = () => { App.GEO.applyDistances(allToilets); scheduleRender(); };
+  KakaoMap.fixStationCoords(allToilets, refresh).then(refresh);
+  // 좌표가 없는 J 항목을 주소로 변환 → 변환되는 대로 핀/거리 갱신 (A 항목은 좌표가 이미 있음)
+  KakaoMap.geocodeAll(allToilets, () => {
+    App.GEO.applyDistances(allToilets);
+    scheduleRender();
+    tryFocus();
+  }).then(() => { App.GEO.applyDistances(allToilets); scheduleRender(); tryFocus(); });
 })();
 </script>
 </body>

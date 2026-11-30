@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 마이페이지</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261123-5">
+<link rel="stylesheet" href="../css/style.css?v=20261130-6">
 </head>
 <body>
 <div class="app propose-app my-app">
@@ -21,6 +21,14 @@
     <!-- 로그인 상태: 프로필 · 내 제안 · 설정 -->
     <div id="my-body" hidden style="display:flex;flex-direction:column;gap:16px">
 
+      <!-- 관리자: 전체 제안 목록 화면 (나머지 N건 더 보기 → 이 화면, ‹ → 제안 검토 관리로 돌아감) -->
+      <div class="list-view-bar" id="list-view-bar" hidden>
+        <button type="button" class="list-view-back" id="list-view-back" aria-label="제안 검토 관리로 돌아가기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <strong>제안 검토 관리</strong>
+      </div>
+
       <!-- 프로필 + 제안 현황 -->
       <section class="my-profile" aria-label="프로필">
         <div class="my-profile-top">
@@ -32,13 +40,13 @@
           <button class="my-logout" type="button" id="logout-btn">로그아웃</button>
         </div>
         <div class="my-stats" role="group" aria-label="내 제안 현황">
-          <button type="button" data-show="all"><strong id="stat-all">0</strong><span>제출한 제안</span></button>
+          <button type="button" data-show="all"><strong id="stat-all">0</strong><span id="stat-all-label">제출한 제안</span></button>
           <button type="button" data-show="pending"><strong id="stat-pending">0</strong><span>검토 대기</span></button>
           <button type="button" data-show="done"><strong id="stat-done">0</strong><span>검토 완료</span></button>
         </div>
       </section>
 
-      <!-- 내 개선 제안 -->
+      <!-- 내 개선 제안 (관리자 계정이면 '제안 검토 관리') -->
       <section class="sec-card" id="proposal-panel" aria-labelledby="saved-title">
         <div class="review-head">
           <div>
@@ -47,7 +55,6 @@
           </div>
           <span class="review-count" id="review-count">0건</span>
         </div>
-        <p class="admin-notice" id="admin-notice" hidden>관리자 모드에서는 제안별로 검토 결과를 정할 수 있어요. 실서비스에서는 관리자 로그인 후에만 보이도록 설계해야 해요.</p>
         <div class="review-filters" role="group" aria-label="검토 상태로 보기">
           <button type="button" class="review-filter active" data-filter="all">전체 <span id="cnt-all">0</span></button>
           <button type="button" class="review-filter" data-filter="pending">검토 대기 <span id="cnt-pending">0</span></button>
@@ -68,7 +75,8 @@
           <div><strong>검토 결과 알림</strong><span>제안이 검토되면 알려드려요.</span></div>
           <span class="switch"><input type="checkbox" id="notify-toggle"><span class="switch-track" aria-hidden="true"></span></span>
         </label>
-        <label class="my-row">
+        <!-- 데모 모드(구글 시트 연결 전)에서만 보임. 구글 시트 모드에서는 users 탭의 role이 admin인 계정이 자동으로 관리자 -->
+        <label class="my-row" id="admin-row" hidden>
           <div><strong>관리자 모드 <em class="my-badge">데모</em></strong><span>내 제안 목록에서 검토 결과를 정할 수 있어요.</span></div>
           <span class="switch"><input type="checkbox" id="admin-toggle"><span class="switch-track" aria-hidden="true"></span></span>
         </label>
@@ -79,16 +87,22 @@
     <section class="sec-card" aria-labelledby="fav-title">
       <div class="review-head">
         <h2 class="section-title" id="fav-title">즐겨찾기한 화장실</h2>
-        <span class="review-count" id="fav-count">0곳</span>
+        <div class="my-head-side">
+          <button type="button" class="my-clear" id="fav-clear" hidden>초기화</button>
+          <span class="review-count" id="fav-count">0곳</span>
+        </div>
       </div>
-      <div class="my-fav-list" id="fav-list"></div>
+      <div class="my-fav-list" id="fav-list"><p class="my-empty">불러오는 중…</p></div>
       <button type="button" class="my-more" id="fav-more" hidden></button>
     </section>
 
     <!-- 최근 본 화장실 -->
     <section class="sec-card" aria-labelledby="recent-title">
-      <h2 class="section-title" id="recent-title">최근 본 화장실</h2>
-      <div class="my-recent-row" id="recent-list"></div>
+      <div class="review-head">
+        <h2 class="section-title" id="recent-title">최근 본 화장실</h2>
+        <button type="button" class="my-clear" id="recent-clear" hidden>초기화</button>
+      </div>
+      <div class="my-recent-row" id="recent-list"><p class="my-empty">불러오는 중…</p></div>
     </section>
 
     <!-- 로그인하면 할 수 있는 것 (로그아웃 상태에서만) -->
@@ -109,16 +123,16 @@
       <button type="button" class="my-row my-link danger" id="reset-btn" hidden><div><strong>내 기록 초기화</strong><span>이 기기에 저장된 제안을 모두 지워요</span></div><span class="my-chev" aria-hidden="true">›</span></button>
     </section>
 
-    <p class="my-foot">Restie 프로토타입 · 데이터는 이 브라우저에만 저장돼요</p>
+    <p class="my-foot">Restie 프로토타입 · 즐겨찾기와 최근 본 화장실은 이 브라우저에만 저장돼요</p>
   </main>
 
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<!-- 도움말 시트 -->
+<!-- 바텀시트: 도움말 · 개선 제안 내용 (같은 시트를 내용만 바꿔 씀) -->
 <div class="my-sheet-backdrop" id="info-backdrop">
   <div class="my-sheet" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <div class="grab" aria-hidden="true"></div>
+    <div class="grab-area" id="sheet-grab" aria-hidden="true"><div class="grab"></div></div>   <!-- 손잡이: 아래로 끌어내리면 시트가 닫힘 -->
     <div class="my-sheet-head">
       <h2 id="info-title"></h2>
       <button type="button" class="my-sheet-close" id="info-close" aria-label="닫기">✕</button>
@@ -126,10 +140,15 @@
     <div id="info-body"></div>
   </div>
 </div>
+<!-- 제안 사진 크게 보기 -->
+<div class="pd-viewer" id="photo-viewer" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+  <button type="button" class="pd-viewer-close" id="photo-viewer-close" aria-label="닫기">✕</button>
+  <img id="photo-viewer-img" alt="">
+</div>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script src="../js/config.js?v=20261123-5"></script>
-<script src="../js/app.js?v=20261123-5"></script>
+<script src="../js/config.js?v=20261130-2"></script>
+<script src="../js/app.js?v=20261130-2"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "my");
@@ -157,13 +176,13 @@
   const KIND_LABEL = { comfort: "개선 제안", info: "화장실 정보 개선" };
 
   let reviewFilter = "all";
-  /* 관리자 모드 스위치: 직접 켜거나 끈 적이 있으면 그 값을 따름.
-     한 번도 건드리지 않았으면 구글 시트 모드에서는 '켜짐'으로 시작 (admin 계정에만 적용되고, 일반 계정은 스위치 자체가 안 보임).
-     데모 모드에서는 지금처럼 '꺼짐'으로 시작 */
-  const savedAdmin = store.get(K_ADMIN);
-  let adminMode = savedAdmin === null ? App.Auth.remote : savedAdmin === "1";
+  /* 관리자 모드
+     · 구글 시트 모드: 시트 users 탭의 role이 admin인 계정은 스위치 없이 항상 관리자 (일반 계정은 항상 이용자)
+     · 데모 모드(시트 연결 전): 계정에 권한 정보가 없어서 '관리자 모드 (데모)' 스위치로 켜고 끔 */
+  let adminMode = store.get(K_ADMIN) === "1";
   let myPersona = PERSONAS[store.get(K_PERSONA)] ? store.get(K_PERSONA) : null;
   let notifyOn = store.get(K_NOTIFY) === "1";
+  let propsLoaded = !App.Proposals.remote;   // 구글 시트 모드는 서버에서 제안 목록을 받아 와야 함
 
   /* ---------- 스낵바 ---------- */
   let snackTimer = null;
@@ -178,6 +197,7 @@
   /* ---------- 계정 (로그아웃 상태: 안내 문구 + 로그인 · 회원가입 버튼 → 별도 페이지로 이동) ---------- */
   const accountEl = $("account");
   function renderAccount() {
+    applyListView();   // 로그아웃하면 목록 화면도 해제
     const user = App.Auth.currentUser();
     $("my-body").hidden = !user;
     $("guest-benefits").hidden = !!user;
@@ -196,11 +216,12 @@
   }
   $("logout-btn").addEventListener("click", () => {
     App.Auth.logout();
+    closeSheet();
     renderAccount();
     App.renderHeader();   // 헤더의 로그아웃 아이콘 → 로그인 아이콘으로
   });
   // 헤더의 로그아웃 아이콘으로 로그아웃했을 때도 화면을 로그아웃 상태로 바꿈
-  window.addEventListener("restie:logout", renderAccount);
+  window.addEventListener("restie:logout", () => { closeSheet(); renderAccount(); });
 
   /* ---------- 즐겨찾기 · 최근 본 화장실 (로그인과 상관없이 이 기기에 저장된 것) ---------- */
   let toiletMap = new Map();
@@ -209,6 +230,7 @@
   function renderFavorites() {
     const favs = App.getFavorites().map((id) => toiletMap.get(id)).filter(Boolean);
     $("fav-count").textContent = `${favs.length}곳`;
+    $("fav-clear").hidden = App.getFavorites().length === 0;
     const list = favOpen ? favs : favs.slice(0, FAV_SHOW);
     $("fav-list").innerHTML = favs.length
       ? list.map((t) => `
@@ -217,7 +239,7 @@
               <span class="card-name">${esc(t.name)}${App.srcTag(t)}</span>
               <span class="card-dist">${esc(App.distLabel(t))}</span>
             </a>
-            <button class="fav-toggle active" type="button" data-unfav="${t.id}" aria-label="즐겨찾기에서 제거">★</button>
+            <button class="fav-toggle active" type="button" data-unfav="${esc(t.id)}" aria-label="즐겨찾기에서 제거">★</button>
           </div>`).join("")
       : `<p class="my-empty">아직 즐겨찾기한 화장실이 없어요. 지도나 화장실 정보에서 ☆를 눌러 저장해 보세요.</p>`;
     const more = $("fav-more");
@@ -232,9 +254,17 @@
     snack("즐겨찾기에서 제거했어요");
   });
   $("fav-more").addEventListener("click", () => { favOpen = !favOpen; renderFavorites(); });
+  $("fav-clear").addEventListener("click", () => {
+    if (!confirm("즐겨찾기한 화장실을 모두 지울까요? 되돌릴 수 없어요.")) return;
+    App.clearFavorites();
+    favOpen = false;
+    renderFavorites();
+    snack("즐겨찾기를 초기화했어요");
+  });
 
   function renderRecent() {
     const items = App.getRecent().map((r) => ({ r, t: toiletMap.get(r.id) })).filter((x) => x.t).slice(0, 5);   // 최근 5곳
+    $("recent-clear").hidden = App.getRecent().length === 0;
     $("recent-list").innerHTML = items.length
       ? items.map(({ r, t }) => `
           <a class="my-recent" href="./detail.html?id=${encodeURIComponent(t.id)}">
@@ -243,42 +273,117 @@
           </a>`).join("")
       : `<p class="my-empty">최근 본 화장실이 없어요.</p>`;
   }
+  $("recent-clear").addEventListener("click", () => {
+    if (!confirm("최근 본 화장실 기록을 모두 지울까요? 되돌릴 수 없어요.")) return;
+    App.clearRecent();
+    renderRecent();
+    snack("최근 본 화장실을 초기화했어요");
+  });
 
   /* ---------- 제안 목록 ----------
-     처음에는 위에서 2건만 보여 주고, 아래 화살표 버튼을 누르면 나머지를 펼침 (다시 누르면 접힘) */
+     처음에는 위에서 2건만 보여 주고, 아래 화살표 버튼을 누르면 나머지를 펼침 (다시 누르면 접힘).
+     카드를 누르면 화장실 정보가 아니라 그 제안의 내용 시트가 열림 (관리자도 같음) */
   const fmtDate = (ts) => new Date(ts).toLocaleDateString("ko-KR");
   const PROP_SHOW = 2;      // 접혀 있을 때 보여 줄 제안 수
   let propOpen = false;
   const CHEVRON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+  const CHEVRON_RIGHT = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 
-  /* 관리자 모드가 실제로 켜져 있는지: 구글 시트 모드에서는 시트 users 탭의 role이 admin인 계정만 */
+  /* 관리자 검토 화면으로 보여 줄지 */
   function adminActive() {
-    if (!adminMode) return false;
-    if (!App.Auth.remote) return true;
     const user = App.Auth.currentUser();
-    return !!user && user.role === "admin";
+    if (!user) return false;
+    if (App.Auth.remote) return user.role === "admin";   // 구글 시트: role이 admin이면 항상 관리자
+    return adminMode;                                     // 데모 모드: 스위치
   }
-
-  function renderProposals() {
-    // 구글 시트 모드: 내가 쓴 제안만 (관리자 모드면 전체). 데모 모드: 이 브라우저에 저장된 전체
+  /* 지금 이 화면에 보이는 제안들: 구글 시트 모드에서 일반 계정이면 내가 쓴 제안만, 관리자·데모 모드면 전체 */
+  function visibleRows() {
     const user = App.Auth.currentUser();
     const all = App.Proposals.list();
-    const reviewing = adminActive();   // 관리자 검토 화면으로 보여 줄지
-    const rows = App.Proposals.remote && !reviewing ? all.filter((p) => user && p.userId === user.id) : all;
+    return App.Proposals.remote && !adminActive() ? all.filter((p) => user && p.userId === user.id) : all;
+  }
+  const statusOf = (p) => (REVIEW_LABEL[p.status] ? p.status : "pending");
+
+  /* 검토 버튼 / 제안 취소 버튼 (목록 카드와 제안 내용 시트에서 같이 씀) */
+  function actionsHtml(p) {
+    const status = statusOf(p);
+    if (adminActive()) {
+      return status === "pending"
+        ? `<div class="review-actions">
+             <input type="text" maxlength="80" placeholder="검토 메모 (선택, 이용자에게 보여요)" aria-label="검토 메모" data-memo>
+             <div class="review-actions-row">
+               <button type="button" class="review-btn done" data-review="${esc(p.id)}" data-to="done">검토 완료</button>
+               <button type="button" class="review-btn reject" data-review="${esc(p.id)}" data-to="rejected">반려</button>
+             </div></div>`
+        : `<div class="review-actions"><div class="review-actions-row">
+             <button type="button" class="review-btn reset" data-review="${esc(p.id)}" data-to="pending">검토 대기로 되돌리기</button>
+           </div></div>`;
+    }
+    return status === "pending"
+      ? `<div class="prop-actions" style="margin-top:8px"><button class="text-btn" type="button" data-cancel="${esc(p.id)}">제안 취소</button></div>`
+      : "";
+  }
+
+  /* ---------- 관리자: 전체 제안 목록 화면 ----------
+     관리자는 제안이 많아서, '나머지 N건 더 보기'를 누르면 목록을 아래로 펼치지 않고 제안 목록만 보이는 화면으로 넘어감.
+     같은 페이지에서 주소 끝에 #proposals를 붙여 화면만 바꾸므로, 상단 헤더는 그대로 있고 브라우저 뒤로가기도 동작.
+     ‹ 버튼(또는 뒤로가기)을 누르면 원래 마이페이지의 '제안 검토 관리' 영역으로 돌아옴 */
+  const LIST_HASH = "#proposals";
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // 뒤로가기 때 브라우저가 스크롤 위치를 덮어쓰지 않게
+  let listView = location.hash === LIST_HASH;
+  const inListView = () => listView && adminActive();
+  function applyListView() {
+    const on = inListView();
+    document.querySelector(".my-app").classList.toggle("is-list-view", on);
+    $("list-view-bar").hidden = !on;
+  }
+  function openListView() {
+    history.pushState({ view: "proposals" }, "", LIST_HASH);
+    listView = true;
+    renderProposals();
+    window.scrollTo(0, 0);
+  }
+  function closeListView() {
+    if (history.state && history.state.view === "proposals") { history.back(); return; }   // popstate에서 마저 처리
+    history.replaceState(null, "", location.pathname + location.search);
+    leaveListView();
+  }
+  function leaveListView() {
+    listView = false;
+    propOpen = false;
+    renderProposals();
+    requestAnimationFrame(() => $("proposal-panel").scrollIntoView({ block: "start" }));   // 제안 검토 관리 영역으로 돌아옴
+  }
+  $("list-view-back").addEventListener("click", closeListView);
+  window.addEventListener("popstate", () => {
+    const want = location.hash === LIST_HASH;
+    if (want === listView) return;
+    if (want) { listView = true; renderProposals(); window.scrollTo(0, 0); }
+    else leaveListView();
+  });
+
+  function renderProposals() {
+    applyListView();
+    const rows = visibleRows();
+    const reviewing = adminActive();
     const count = (st) => rows.filter((r) => st === "all" || r.status === st).length;
 
     ["all", "pending", "done", "rejected"].forEach((st) => { $("cnt-" + st).textContent = count(st); });
     $("stat-all").textContent = count("all");
     $("stat-pending").textContent = count("pending");
     $("stat-done").textContent = count("done");
+    $("stat-all-label").textContent = reviewing ? "전체 제안" : "제출한 제안";
     $("review-count").textContent = `${rows.length}건`;
-    $("saved-title").textContent = reviewing ? "제안 검토 관리" : "내 개선 제안";
+    $("saved-title").textContent = inListView() ? "전체 제안" : reviewing ? "제안 검토 관리" : "내 개선 제안";
     $("saved-sub").textContent = reviewing ? "제안별로 검토 결과를 선택해요" : "작성한 제안과 정보 확인 요청";
-    $("admin-notice").hidden = !reviewing;
     $("admin-toggle").checked = adminMode;
     document.querySelectorAll(".review-filter").forEach((b) => b.classList.toggle("active", b.dataset.filter === reviewFilter));
 
     const box = $("saved-proposals");
+    if (!propsLoaded) {
+      box.innerHTML = `<div class="review-empty">제안을 불러오는 중…</div>`;
+      return;
+    }
     const list = rows.filter((r) => reviewFilter === "all" || r.status === reviewFilter);
     if (!rows.length) {
       box.innerHTML = `<div class="review-empty">아직 저장된 제안이 없어요.<br><a href="./propose.html">개선 제안 화면</a>에서 첫 제안을 남겨 보세요.</div>`;
@@ -288,45 +393,34 @@
       box.innerHTML = `<div class="review-empty">${REVIEW_LABEL[reviewFilter]} 상태인 제안이 없어요.</div>`;
       return;
     }
-    const shown = propOpen ? list : list.slice(0, PROP_SHOW);
+    const full = propOpen || inListView();          // 목록 화면에서는 전부 보여 줌
+    const shown = full ? list : list.slice(0, PROP_SHOW);
     const rest = list.length - PROP_SHOW;
-    const moreBtn = rest > 0
-      ? `<button type="button" class="my-more my-more-arrow" id="prop-more" aria-expanded="${propOpen}">
+    let moreBtn = "";
+    if (inListView() || rest <= 0) moreBtn = "";
+    else if (reviewing)                              // 관리자: 목록 화면으로 이동
+      moreBtn = `<button type="button" class="my-more my-more-arrow is-next" id="prop-more">나머지 ${rest}건 더 보기${CHEVRON_RIGHT}</button>`;
+    else
+      moreBtn = `<button type="button" class="my-more my-more-arrow" id="prop-more" aria-expanded="${propOpen}">
            ${propOpen ? "접기" : `나머지 ${rest}건 더 보기`}${CHEVRON}
-         </button>`
-      : "";
+         </button>`;
     box.innerHTML = shown.map((p) => {
-      const status = REVIEW_LABEL[p.status] ? p.status : "pending";
+      const status = statusOf(p);
       const meta = `${fmtDate(p.createdAt)} 제출${p.reviewedAt ? ` · ${esc(p.reviewedAt)} ${REVIEW_LABEL[status]}` : ""}`;
       const change = p.kind === "info" && p.actual
         ? `<p class="review-change">${p.current ? `${esc(p.current)} → ` : ""}<b>${esc(p.actual)}</b>${p.checkedDate ? ` · ${esc(p.checkedDate)} 확인` : ""}</p>` : "";
       const memo = p.memo ? `<p class="review-memo"><strong>운영자 메모</strong> ${esc(p.memo)}</p>` : "";
-      let actions = "";
-      if (reviewing) {
-        actions = status === "pending"
-          ? `<div class="review-actions">
-               <input id="memo-${p.id}" type="text" maxlength="80" placeholder="검토 메모 (선택, 이용자에게 보여요)" aria-label="검토 메모">
-               <div class="review-actions-row">
-                 <button type="button" class="review-btn done" data-review="${p.id}" data-to="done">검토 완료</button>
-                 <button type="button" class="review-btn reject" data-review="${p.id}" data-to="rejected">반려</button>
-               </div></div>`
-          : `<div class="review-actions"><div class="review-actions-row">
-               <button type="button" class="review-btn reset" data-review="${p.id}" data-to="pending">검토 대기로 되돌리기</button>
-             </div></div>`;
-      } else if (status === "pending") {
-        actions = `<div class="prop-actions" style="margin-top:8px"><button class="text-btn" type="button" data-cancel="${p.id}">제안 취소</button></div>`;
-      }
       return `
-        <article class="review-card">
+        <article class="review-card is-open" data-open="${esc(p.id)}">
           <div class="review-top">
             <div style="min-width:0">
               <span class="review-kind">${KIND_LABEL[p.kind] || "제안"}${p.persona ? ` · ${esc(p.persona)}` : ""}</span>
-              <a class="review-title" href="./detail.html?id=${encodeURIComponent(p.toiletId)}">${esc(p.title)}</a>
+              <button type="button" class="review-open review-title" data-open-btn="${esc(p.id)}" aria-label="${esc(p.title)} — 제안 내용 보기">${esc(p.title)}</button>
             </div>
             <span class="status-tag ${status}">${REVIEW_LABEL[status]}</span>
           </div>
-          <p class="review-meta">${meta}${p.hasPhoto ? " · 사진 첨부" : ""}</p>
-          ${change}${memo}${actions}
+          <p class="review-meta">${meta}${photoStored(p) ? " · 사진 첨부" : ""}${reviewing && p.author ? ` · ${esc(p.author)}` : ""}</p>
+          ${change}${memo}${actionsHtml(p)}
         </article>`;
     }).join("") + moreBtn;
   }
@@ -347,18 +441,13 @@
     if (b) showList(b.dataset.filter, false);
   });
 
-  $("saved-proposals").addEventListener("click", async (e) => {
-    if (e.target.closest("#prop-more")) {
-      propOpen = !propOpen;
-      renderProposals();
-      // 접을 때는 목록 위쪽으로 돌아가서 화면이 갑자기 아래에 남지 않게
-      if (!propOpen) $("proposal-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+  /* 검토 결과 바꾸기 · 제안 취소 (목록 카드와 시트 공통). 처리했으면 true */
+  async function handleAction(e) {
     const rv = e.target.closest("[data-review]");
     if (rv) {
       const id = rv.dataset.review, to = rv.dataset.to;
-      const memo = ($("memo-" + id)?.value || "").trim();
+      const memoEl = rv.closest(".review-actions")?.querySelector("[data-memo]");
+      const memo = (memoEl?.value || "").trim();
       rv.disabled = true;   // 구글 시트 모드에서는 저장이 끝날 때까지 다시 누르지 못하게
       try {
         await App.Proposals.update(id, to === "pending"
@@ -367,22 +456,170 @@
         snack(to === "done" ? "검토 완료로 변경했어요" : to === "rejected" ? "반려로 변경했어요" : "검토 대기로 되돌렸어요");
       } catch (err) {
         snack(err.message || "변경하지 못했어요");
+        rv.disabled = false;
       }
       renderProposals();
-      return;
+      if (sheetPropId === id) openProposal(id);   // 시트가 열려 있으면 바뀐 상태로 다시 그림
+      return true;
     }
     const cancel = e.target.closest("[data-cancel]");
-    if (cancel && confirm("이 제안을 취소할까요? 취소한 제안은 되돌릴 수 없어요.")) {
+    if (cancel) {
+      if (!confirm("이 제안을 취소할까요? 취소한 제안은 되돌릴 수 없어요.")) return true;
       cancel.disabled = true;
       try {
         await App.Proposals.remove(cancel.dataset.cancel);
         snack("제안을 취소했어요");
+        if (sheetPropId === cancel.dataset.cancel) closeSheet();
       } catch (err) {
         snack(err.message || "취소하지 못했어요");
+        cancel.disabled = false;
       }
       renderProposals();
+      return true;
     }
+    return false;
+  }
+
+  $("saved-proposals").addEventListener("click", async (e) => {
+    if (e.target.closest("#prop-more")) {
+      if (adminActive()) { openListView(); return; }   // 관리자: 전체 제안 목록 화면으로
+      propOpen = !propOpen;
+      renderProposals();
+      // 접을 때는 목록 위쪽으로 돌아가서 화면이 갑자기 아래에 남지 않게
+      if (!propOpen) $("proposal-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (await handleAction(e)) return;
+    if (e.target.closest("input, textarea, a")) return;   // 메모 입력칸을 누른 것은 열지 않음
+    const card = e.target.closest("[data-open]");
+    if (card) openProposal(card.dataset.open);
   });
+
+  /* ---------- 바텀시트 (도움말 · 제안 내용) ---------- */
+  let lastFocus = null;
+  let sheetPropId = null;     // 지금 시트에 보이는 제안 id (도움말이면 null)
+  function openSheet(title, html) {
+    if (!$("info-backdrop").classList.contains("open")) lastFocus = document.activeElement;
+    $("info-title").textContent = title;
+    $("info-body").innerHTML = html;
+    resetSheetPos();
+    $("info-backdrop").classList.add("open");
+    document.body.style.overflow = "hidden";
+    $("info-close").focus();
+  }
+  function closeSheet() {
+    if (!$("info-backdrop").classList.contains("open")) return;
+    $("info-backdrop").classList.remove("open");
+    resetSheetPos();
+    document.body.style.overflow = "";
+    sheetPropId = null;
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  }
+
+  /* 제안 내용 */
+  function ideasOf(p) {
+    if (Array.isArray(p.ideas)) return p.ideas;
+    if (!p.ideas) return [];
+    try { const v = JSON.parse(p.ideas); return Array.isArray(v) ? v : []; } catch { return String(p.ideas).split(",").map((s) => s.trim()).filter(Boolean); }
+  }
+  function proposalHtml(p) {
+    const status = statusOf(p);
+    const t = toiletMap.get(p.toiletId);
+    const name = p.toiletName || (t && t.name) || "화장실";
+    const area = p.area || (t && t.area) || "";
+    const row = (label, value) => (value ? `<div class="pd-row"><span>${label}</span><div>${value}</div></div>` : "");
+    const ideas = ideasOf(p);
+    let main = "";
+    if (p.kind === "info") {
+      main = `
+        <div class="pd-sec"><h3>고칠 정보</h3>
+          <div class="pd-rows">
+            ${row("항목", esc(p.item || "-"))}
+            ${row("현재 등록된 정보", esc(p.current || ""))}
+            ${row("실제 정보", p.actual ? `<b>${esc(p.actual)}</b>` : "")}
+            ${row("확인한 날짜", esc(p.checkedDate || ""))}
+          </div>
+        </div>`;
+    } else {
+      main = `
+        ${p.persona ? `<div class="pd-sec"><h3>이용 상황</h3><div class="pd-chips"><span>${esc(p.persona)}</span></div></div>` : ""}
+        ${ideas.length ? `<div class="pd-sec"><h3>개선 요청</h3><div class="pd-chips">${ideas.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>` : ""}`;
+    }
+    const review = `
+      <div class="pd-sec"><h3>검토 결과</h3>
+        <div class="pd-rows">
+          ${row("상태", `<span class="status-tag ${status}">${REVIEW_LABEL[status]}</span>`)}
+          ${row("검토일", esc(p.reviewedAt || ""))}
+          ${row("운영자 메모", esc(p.memo || ""))}
+        </div>
+      </div>`;
+    return `
+      <div class="pd">
+        <div class="pd-top">
+          <span class="review-kind" style="margin:0">${KIND_LABEL[p.kind] || "제안"}</span>
+          <span>${fmtDate(p.createdAt)} 제출</span>
+          ${adminActive() && p.author ? `<span>· 작성자 ${esc(p.author)}</span>` : ""}
+          ${photoStored(p) ? `<span>· 사진 ${Number(p.photoCount) || 1}장 첨부</span>` : ""}
+        </div>
+        <p class="pd-title">${esc(p.title)}</p>
+        <a class="pd-link" href="./detail.html?id=${encodeURIComponent(p.toiletId || "")}">
+          <div><strong>${esc(name)}</strong><small>${esc(area)}${area ? " · " : ""}화장실 정보 보기</small></div>
+          <span class="my-chev" aria-hidden="true">›</span>
+        </a>
+        ${main}
+        ${p.body ? `<div class="pd-sec"><h3>제안 내용</h3><p class="pd-body">${esc(p.body)}</p></div>` : ""}
+        ${photoSectionHtml(p)}
+        ${review}
+        ${actionsHtml(p)}
+      </div>`;
+  }
+  /* ---------- 제안 사진 ----------
+     구글 시트 모드: 사진은 드라이브에 비공개로 있어서, 시트를 열 때 서버에 요청 → 서버가 작성자·관리자인지 확인한 뒤 보내 줌.
+     사진 기능을 넣기 전에 제출한 제안(샘플 포함)은 '첨부 여부'만 남아 있고 사진 파일은 없음 */
+  const photoStored = (p) => (App.Proposals.remote ? !!p.photoSaved : Array.isArray(p.photoData) && p.photoData.length > 0);
+  /* 저장된 사진이 있을 때만 '첨부 사진' 칸을 보여 줌 (사진이 없는 제안은 칸 자체가 없음) */
+  function photoSectionHtml(p) {
+    if (!photoStored(p)) return "";
+    const slots = Array.from({ length: Math.max(1, Number(p.photoCount) || 1) }, () => `<span class="pd-photo is-loading"></span>`).join("");
+    return `<div class="pd-sec"><h3>첨부 사진</h3><div class="pd-photos" id="pd-photos" aria-live="polite">${slots}</div><p class="pd-photo-msg">작성자와 관리자만 볼 수 있어요.</p></div>`;
+  }
+  async function loadSheetPhotos(p) {
+    if (!photoStored(p)) return;
+    let list = [], error = "";
+    try { list = await App.Proposals.photos(p.id); }
+    catch (err) { error = err.message || "사진을 불러오지 못했어요"; }
+    const box = $("pd-photos");
+    if (!box || sheetPropId !== p.id) return;              // 그사이 시트를 닫았거나 다른 제안을 열었으면 그리지 않음
+    box.innerHTML = list.length
+      ? list.map((src, i) => `<button type="button" class="pd-photo" data-photo="${i}" aria-label="사진 ${i + 1} 크게 보기"><img src="${src}" alt="첨부한 사진 ${i + 1}"></button>`).join("")
+      : `<p class="pd-photo-msg">${esc(error || "사진을 찾지 못했어요.")}</p>`;
+    box.onclick = (e) => {
+      const b = e.target.closest("[data-photo]");
+      if (b) openViewer(list[Number(b.dataset.photo)], `첨부한 사진 ${Number(b.dataset.photo) + 1}`);
+    };
+  }
+  function openViewer(src, alt) {
+    $("photo-viewer-img").src = src;
+    $("photo-viewer-img").alt = alt;
+    $("photo-viewer").hidden = false;
+    $("photo-viewer-close").focus();
+  }
+  function closeViewer() {
+    if ($("photo-viewer").hidden) return false;
+    $("photo-viewer").hidden = true;
+    $("photo-viewer-img").removeAttribute("src");
+    return true;
+  }
+  $("photo-viewer").addEventListener("click", (e) => { if (e.target.id !== "photo-viewer-img") closeViewer(); });
+
+  function openProposal(id) {
+    const p = App.Proposals.list().find((x) => x.id === id);
+    if (!p) { closeSheet(); return; }
+    sheetPropId = id;
+    openSheet(KIND_LABEL[p.kind] ? `${KIND_LABEL[p.kind]} 내용` : "제안 내용", proposalHtml(p));
+    loadSheetPhotos(p);
+  }
+  $("info-body").addEventListener("click", (e) => { if (sheetPropId) handleAction(e); });
 
   /* ---------- 설정 ---------- */
   function renderPersonaChips() {
@@ -414,34 +651,75 @@
     snack(adminMode ? "관리자 모드를 켰어요" : "관리자 모드를 껐어요");
   });
 
-  /* ---------- 도움말 시트 ---------- */
+  /* ---------- 도움말 ---------- */
   const INFO = {
     guide: { title: "개선 제안 가이드", html: `<div class="my-info"><h3>좋은 제안은 이렇게 써요</h3><ul><li>어느 화장실인지, 누가 이용하는지 먼저 정해요.</li><li>실제로 막힌 지점을 구체적으로 적어요. 예: 입구 앞 5cm 턱</li><li>원하는 개선 방향을 하나 이상 골라요.</li></ul><h3>처리 절차</h3><ul><li><b>검토 대기</b> 운영자가 내용을 확인하는 중이에요.</li><li><b>검토 완료</b> 근거를 확인했고 개선 과제로 등록했어요.</li><li><b>반려</b> 근거가 부족하거나 중복된 제안이에요. 운영자 메모를 확인해 주세요.</li></ul></div>` },
-    privacy: { title: "개인정보·사진 안내", html: `<div class="my-info"><h3>올리면 안 되는 정보</h3><ul><li>얼굴이 보이는 사진, 화장실 내부에 사람이 있는 사진</li><li>이름·연락처 등 다른 사람을 알아볼 수 있는 정보</li></ul><h3>저장 방식</h3><p>제안은 운영 시트(데모 모드에서는 이 브라우저)에 저장되고, 첨부 사진은 저장하지 않아요. 실서비스에서는 동의 절차와 보관 기간을 별도로 안내해야 해요.</p></div>` },
+    privacy: { title: "개인정보·사진 안내", html: `<div class="my-info"><h3>올리면 안 되는 정보</h3><ul><li>얼굴이 보이는 사진, 화장실 내부에 사람이 있는 사진</li><li>이름·연락처 등 다른 사람을 알아볼 수 있는 정보</li></ul><h3>저장 방식</h3><p>제안은 운영 시트에, 첨부 사진은 운영자의 구글 드라이브에 비공개로 저장돼요 (데모 모드에서는 둘 다 이 브라우저). 사진은 제안을 쓴 사람과 관리자만 볼 수 있어요. 실서비스에서는 동의 절차와 보관 기간을 별도로 안내해야 해요.</p></div>` },
   };
-  let lastFocus = null;
-  function openInfo(key) {
-    const info = INFO[key];
-    if (!info) return;
-    lastFocus = document.activeElement;
-    $("info-title").textContent = info.title;
-    $("info-body").innerHTML = info.html;
-    $("info-backdrop").classList.add("open");
-    document.body.style.overflow = "hidden";
-    $("info-close").focus();
-  }
-  function closeInfo() {
-    $("info-backdrop").classList.remove("open");
-    document.body.style.overflow = "";
-    if (lastFocus) lastFocus.focus();
-  }
   document.querySelector('[aria-labelledby="help-title"]').addEventListener("click", (e) => {
     const b = e.target.closest("[data-info]");
-    if (b) openInfo(b.dataset.info);
+    if (!b || !INFO[b.dataset.info]) return;
+    sheetPropId = null;
+    openSheet(INFO[b.dataset.info].title, INFO[b.dataset.info].html);
   });
-  $("info-close").addEventListener("click", closeInfo);
-  $("info-backdrop").addEventListener("click", (e) => { if (e.target === $("info-backdrop")) closeInfo(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("info-backdrop").classList.contains("open")) closeInfo(); });
+  $("info-close").addEventListener("click", closeSheet);
+
+  /* ---------- 시트 끌어내려 닫기 ----------
+     위쪽 손잡이(─)나 제목 줄을 잡고 아래로 끌면 시트가 손가락을 따라 내려가고,
+     충분히 내리거나(시트 높이의 25% 또는 120px) 빠르게 튕기면 닫힘. 덜 내리면 제자리로 돌아감 */
+  const sheetEl = document.querySelector(".my-sheet");
+  const backdropEl = $("info-backdrop");
+  let sheetDrag = null;
+  function resetSheetPos() {
+    sheetEl.style.transition = "";
+    sheetEl.style.transform = "";
+    backdropEl.style.backgroundColor = "";
+  }
+  function onSheetDragStart(e) {
+    if (e.button > 0 || e.target.closest("button")) return;      // 닫기(✕) 버튼은 그대로 클릭
+    sheetDrag = { id: e.pointerId, startY: e.clientY, dy: 0, lastY: e.clientY, lastT: e.timeStamp, v: 0 };
+    sheetEl.setPointerCapture(e.pointerId);
+    sheetEl.style.transition = "none";
+    sheetEl.classList.add("is-dragging");
+  }
+  sheetEl.addEventListener("pointermove", (e) => {
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const dy = Math.max(0, e.clientY - sheetDrag.startY);       // 위로는 끌리지 않게
+    const dt = Math.max(1, e.timeStamp - sheetDrag.lastT);
+    sheetDrag.v = (e.clientY - sheetDrag.lastY) / dt;            // px/ms (아래로 + )
+    sheetDrag.lastY = e.clientY; sheetDrag.lastT = e.timeStamp; sheetDrag.dy = dy;
+    sheetEl.style.transform = `translateY(${dy}px)`;
+    const fade = 1 - Math.min(1, dy / sheetEl.offsetHeight);
+    backdropEl.style.backgroundColor = `rgba(27,36,34,${(0.42 * fade).toFixed(3)})`;   // 내릴수록 뒤 배경이 밝아짐
+  });
+  function onSheetDragEnd(e) {
+    if (!sheetDrag || e.pointerId !== sheetDrag.id) return;
+    const { dy, v } = sheetDrag;
+    sheetDrag = null;
+    sheetEl.classList.remove("is-dragging");
+    const close = dy > Math.min(120, sheetEl.offsetHeight * 0.25) || (v > 0.5 && dy > 20);
+    sheetEl.style.transition = "transform 0.22s ease, opacity 0.22s ease";
+    if (close) {
+      sheetEl.style.transform = "translateY(100%)";
+      backdropEl.style.transition = "background-color 0.22s ease";
+      backdropEl.style.backgroundColor = "rgba(27,36,34,0)";
+      setTimeout(() => { backdropEl.style.transition = ""; closeSheet(); }, 220);
+    } else {
+      sheetEl.style.transform = "translateY(0)";
+      backdropEl.style.backgroundColor = "";
+      setTimeout(() => { if (!sheetDrag) sheetEl.style.transition = ""; }, 220);
+    }
+  }
+  $("sheet-grab").addEventListener("pointerdown", onSheetDragStart);
+  document.querySelector(".my-sheet-head").addEventListener("pointerdown", onSheetDragStart);
+  sheetEl.addEventListener("pointerup", onSheetDragEnd);
+  sheetEl.addEventListener("pointercancel", onSheetDragEnd);
+  $("info-backdrop").addEventListener("click", (e) => { if (e.target === $("info-backdrop")) closeSheet(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (closeViewer()) return;                       // 사진을 크게 보고 있으면 사진만 닫음
+    if ($("info-backdrop").classList.contains("open")) closeSheet();
+  });
 
   $("reset-btn").addEventListener("click", () => {
     if (!confirm("이 기기에 저장된 개선 제안과 정보 수정 제안을 모두 지울까요? 되돌릴 수 없어요.")) return;
@@ -458,8 +736,8 @@
     $("my-name").textContent = user.nickname + "님";
     $("my-email").textContent = user.email;
     $("notify-toggle").checked = notifyOn;
-    // 구글 시트 모드: 관리자 모드 스위치는 관리자 계정에만 보이고, '내 기록 초기화'는 쓰지 않음
-    $("admin-toggle").closest(".my-row").hidden = App.Auth.remote && user.role !== "admin";
+    // 관리자 모드 스위치는 데모 모드에서만. 구글 시트 모드에서는 '내 기록 초기화'도 쓰지 않음
+    $("admin-row").hidden = App.Auth.remote;
     if (App.Proposals.remote) $("reset-btn").hidden = true;
     renderPersonaChips();
     renderProposals();
@@ -468,7 +746,12 @@
 
   renderAccount();
   // 서버에서 내 정보(관리자 여부·로그인 만료)와 제안 목록을 받아 오면 다시 그림 (데모 모드에서는 바로 끝남)
-  Promise.all([App.Auth.refresh(), App.Proposals.ready()]).then(() => { renderAccount(); App.renderHeader(); });
+  Promise.all([App.Auth.refresh(), App.Proposals.ready()]).then(() => {
+    propsLoaded = true;
+    renderAccount();
+    App.renderHeader();
+    if (sheetPropId) openProposal(sheetPropId);
+  });
 
   /* 화장실 이름을 보여 주기 위해 데이터를 불러온 뒤 즐겨찾기·최근 목록을 그린다 */
   try {

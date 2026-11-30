@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 개선 보드</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261123-5">
+<link rel="stylesheet" href="../css/style.css?v=20261130-2">
 </head>
 <body>
 <div class="app propose-app board-app">
@@ -15,6 +15,9 @@
   </header>
 
   <main class="content" id="content">
+    <!-- 데이터를 받아 오는 동안 (예전에는 이 동안 본문이 텅 비어 있었음) -->
+    <p class="state-sub" id="loading-state" style="max-width:none;text-align:center;padding:40px 0">개선 보드를 불러오는 중…</p>
+
     <!-- ===== 지역 선택 ===== -->
     <section id="board-head" hidden>
       <div class="section-title">우리 지역 부족한 시설 확인하기</div>
@@ -74,8 +77,8 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="../js/config.js?v=20261123-5"></script>
-<script src="../js/app.js?v=20261123-5"></script>
+<script src="../js/config.js?v=20261130-2"></script>
+<script src="../js/app.js?v=20261130-2"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "dashboard");
@@ -88,6 +91,7 @@
   const locParts = (t) => String(t.diaperTableLocation || "").split("+");
 
   let toilets = [];
+  let propsLoaded = !App.Proposals.remote;   // 구글 시트 모드는 서버에서 제안 목록을 받아 와야 함
 
   /* ---------- 핵심 항목 ---------- */
   const BOARD_KEYS = [
@@ -153,9 +157,10 @@
     const total = N * BOARD_KEYS.length;
     const ok = list.reduce((n, t) => n + BOARD_KEYS.length - gapsOf(t).length, 0);
     document.getElementById("m-rate").textContent = total ? pct(ok, total) + "%" : "-";
-    // ② 이 지역 화장실에 대한 검토 대기 제안 (이 브라우저에 저장된 제안 기준)
+    // ② 이 지역 화장실에 대한 검토 대기 제안 (제안 목록을 아직 받아 오는 중이면 '…')
     const props = App.Proposals.list();
-    document.getElementById("m-pending").textContent = props.filter((p) => p.status === "pending" && ids.has(p.toiletId)).length;
+    document.getElementById("m-pending").textContent = propsLoaded
+      ? props.filter((p) => p.status === "pending" && ids.has(p.toiletId)).length : "…";
     // ③ 가장 많이 빠진 항목
     const gaps = BOARD_KEYS.map((x) => ({ ...x, n: count(list, (t) => !x.has(t)) })).sort((a, b) => b.n - a.n);
     document.getElementById("m-gap").textContent = gaps[0] && gaps[0].n ? gaps[0].label : "없음";
@@ -210,20 +215,33 @@
             <span class="prop-kind">${App.Proposals.KIND[p.kind] || "제안"} · ${esc(p.area || "")}</span>
             <a class="prop-title" href="./detail.html?id=${encodeURIComponent(p.toiletId)}">${esc(p.title)}</a>
           </div>
-          <span class="status-tag ${p.status}">${App.Proposals.STATUS[p.status] || p.status}</span>
+          <span class="status-tag ${esc(p.status)}">${App.Proposals.STATUS[p.status] || esc(p.status)}</span>
         </div>
         <span class="prop-meta">${new Date(p.createdAt).toLocaleDateString("ko-KR")} 제출</span>
       </div>`).join("");
   }
 
+  /* 화장실 데이터만 오면 바로 보드를 그리고, 제안 목록(구글 시트면 서버 응답)은 도착하는 대로 숫자를 채움.
+     예전에는 둘 다 올 때까지 기다려서, 서울시 API나 Apps Script가 늦으면 본문이 한참 텅 비어 있었다. */
+  let propsWaiting = false;
   async function init() {
+    document.getElementById("error-state").hidden = true;
+    document.getElementById("loading-state").hidden = false;
+    if (!propsWaiting) {
+      propsWaiting = true;
+      App.Proposals.ready().then(() => {
+        propsLoaded = true;
+        if (toilets.length) renderBoard();
+      });
+    }
     try {
-      [toilets] = await Promise.all([App.loadToilets(), App.Proposals.ready()]);   // 제안 목록(구글 시트 모드면 서버)도 함께
-      document.getElementById("error-state").hidden = true;
+      toilets = await App.loadToilets();
       setupBoard();
     } catch (err) {
       document.getElementById("error-state").hidden = false;
       console.error(err);
+    } finally {
+      document.getElementById("loading-state").hidden = true;
     }
   }
   document.getElementById("retry-btn").addEventListener("click", init);

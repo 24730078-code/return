@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 개선 제안</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261123-5">
+<link rel="stylesheet" href="../css/style.css?v=20261130-2">
 </head>
 <body>
 <div class="app propose-app">
@@ -58,7 +58,7 @@
       <div class="section-title" id="c5-title"><span class="pf-num">5</span>사진 첨부 (선택)</div>
       <input id="comfort-photo" type="file" accept="image/*" hidden>
       <div class="pp-photos" id="comfort-photos"></div>
-      <p class="dash-note">얼굴이나 개인정보가 보이는 사진은 첨부하지 마세요. 이 버전에서는 사진 자체는 저장하지 않고 첨부 여부만 기록해요.</p>
+      <p class="dash-note photo-note">얼굴이나 개인정보가 보이는 사진은 첨부하지 마세요. 첨부한 사진은 작성자와 관리자만 볼 수 있어요.</p>
     </section>
 
     <div class="pp-submit mode-comfort">
@@ -88,7 +88,7 @@
       <div class="section-title" id="i5-title"><span class="pf-num">5</span>사진 첨부 (선택)</div>
       <input id="info-photo" type="file" accept="image/*" hidden>
       <div class="pp-photos" id="info-photos"></div>
-      <p class="dash-note">사람이 보이는 사진은 첨부하지 마세요. 이 버전에서는 사진 자체는 저장하지 않고 첨부 여부만 기록해요.</p>
+      <p class="dash-note photo-note">사람이 보이는 사진은 첨부하지 마세요. 첨부한 사진은 작성자와 관리자만 볼 수 있어요.</p>
     </section>
 
     <div class="pp-submit mode-info" hidden>
@@ -96,7 +96,7 @@
       <button type="button" class="btn-primary" id="info-submit">정보 수정 제안 제출하기</button>
     </div>
 
-    <p class="dash-note" id="storage-note">※ 데모 버전이라 제안은 이 브라우저에만 저장돼요. 실서비스에서는 위치·사진 제보 동의, 검토 절차, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.</p>
+    <p class="dash-note" id="storage-note">※ 데모 버전이라 제안과 사진은 이 브라우저에만 저장돼요. 실서비스에서는 위치·사진 제보 동의, 검토 절차, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.</p>
 
     <div class="state-block" id="error-state" hidden>
       <div class="state-icon">⟳</div>
@@ -110,14 +110,14 @@
 </div>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script src="../js/config.js?v=20261123-5"></script>
-<script src="../js/app.js?v=20261123-5"></script>
+<script src="../js/config.js?v=20261130-2"></script>
+<script src="../js/app.js?v=20261130-2"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "propose");
   if (App.Proposals.remote) {   // 구글 시트에 저장하는 경우 안내 문구도 맞춤
     document.getElementById("storage-note").textContent =
-      "※ 제출한 제안은 운영 시트에 저장되고 담당자가 검토해요. 사진 자체는 저장하지 않아요. 실서비스에서는 위치·사진 제보 동의, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.";
+      "※ 제출한 제안은 운영 시트에, 첨부한 사진은 운영자의 구글 드라이브에 비공개로 저장되고 담당자가 검토해요. 실서비스에서는 위치·사진 제보 동의, 허위 제보 대응, 개인정보 보호 기준을 따로 마련해야 합니다.";
   }
   const esc = App.esc;
   const $ = (id) => document.getElementById(id);
@@ -331,7 +331,8 @@
 
   /* ⑤ 사진 첨부 (불편 개선·정보 수정 공통)
      가운데 큰 진한 회색 + 칸, 양옆 조금 작은 연한 회색 + 칸.
-     어느 칸을 눌러도 사진 고르기 창이 열리고, 가운데 → 왼쪽 → 오른쪽 순서로 채워진다 (최대 3장, 미리보기만) */
+     어느 칸을 눌러도 사진 고르기 창이 열리고, 가운데 → 왼쪽 → 오른쪽 순서로 채워진다 (최대 3장).
+     제출하면 사진도 함께 저장 (구글 시트 모드: 운영자 구글 드라이브에 비공개, 데모 모드: 이 브라우저) */
   const MAX_PHOTOS = 3;
   const SLOT_ORDER = [1, 0, 2];    // 화면 왼쪽부터 그릴 때 각 칸에 들어갈 사진 번호 (0번 = 가운데)
   const PLUS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
@@ -435,17 +436,20 @@
     renderAll();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  /* 제출: 데모 모드는 바로, 구글 시트 모드는 서버 응답을 기다림 (그동안 버튼을 막아 두 번 저장되지 않게) */
+  /* 제출: 데모 모드는 바로, 구글 시트 모드는 서버 응답을 기다림 (그동안 버튼을 막아 두 번 저장되지 않게)
+     사진이 있으면 줄여서 함께 보냄 → 드라이브에 저장하느라 몇 초 더 걸릴 수 있음 */
   async function done(kind, makeItem) {
     const btn = $(`${kind}-submit`);
     const label = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "제출하는 중…";
+    btn.textContent = photos[kind].length ? "사진과 함께 제출하는 중…" : "제출하는 중…";
     try {
       const item = await makeItem();
       if (!item) throw new Error("저장 공간이 부족해 제안을 저장하지 못했어요.");
       resetForm();
-      snack("제안을 제출했어요. 마이페이지에서 확인할 수 있어요");
+      snack(item.photoSkipped
+        ? "제안을 제출했어요. 저장 공간이 부족해 사진은 빼고 저장했어요"
+        : "제안을 제출했어요. 마이페이지에서 확인할 수 있어요");
     } catch (err) {
       showError(kind, err.message || "제안을 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
     } finally {
@@ -464,8 +468,8 @@
     done("comfort", () => App.Proposals.add({
       kind: "comfort", toiletId: t.id, toiletName: t.name, area: t.area,
       title: `${t.name} · ${list[0]}${list.length > 1 ? ` 외 ${list.length - 1}건` : ""}`,
-      persona: PERSONAS[persona].name, ideas: list, body, hasPhoto: photo.comfort, photoCount: photos.comfort.length,
-    }));
+      persona: PERSONAS[persona].name, ideas: list, body,
+    }, photos.comfort.slice()));
   });
   $("info-submit").addEventListener("click", () => {
     const t = current();
@@ -487,9 +491,9 @@
     done("info", () => App.Proposals.add({
       kind: "info", toiletId: t.id, toiletName: t.name, area: t.area,
       title: `${t.name} · ${it.label} ${it.type === "issue" ? "제보" : "정보 수정"}`,
-      item: it.label, current: cur === null ? "" : (cur || "정보 없음"), actual, checkedDate, hasPhoto: photo.info, photoCount: photos.info.length,
+      item: it.label, current: cur === null ? "" : (cur || "정보 없음"), actual, checkedDate,
       body: [cur !== null && `현재: ${cur || "정보 없음"}`, `실제: ${actual}`, `확인일: ${checkedDate}`, memo && `설명: ${memo}`].filter(Boolean).join("\n"),
-    }));
+    }, photos.info.slice()));
   });
 
   /* ---------- 모드 전환 ---------- */

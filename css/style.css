@@ -1,4 +1,5 @@
-@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css");
+/* 글꼴(Pretendard)은 js/app.js에서 따로 불러옵니다.
+   예전처럼 여기서 @import로 불러오면 글꼴 CDN이 늦을 때 화면 전체가 하얗게 멈춰 있었습니다. */
 
 /* ============================================
    사용자 유형별 맞춤형 공공화장실 큐레이터 및 안심 지도
@@ -1255,7 +1256,11 @@ img { max-width: 100%; display: block; }
 .my-sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(27,36,34,.42); display: none; align-items: flex-end; justify-content: center; }
 .my-sheet-backdrop.open { display: flex; }
 .my-sheet { width: 100%; max-width: 390px; max-height: 85vh; overflow: auto; background: var(--surface); border-radius: var(--radius-l) var(--radius-l) 0 0; padding: 12px 18px calc(24px + env(safe-area-inset-bottom, 0px)); }
-.my-sheet .grab { width: 38px; height: 4px; border-radius: 9px; background: var(--line-strong); margin: 0 auto 14px; }
+.my-sheet .grab { width: 38px; height: 4px; border-radius: 9px; background: var(--line-strong); margin: 0 auto; }
+/* 손잡이 영역: 손가락으로 잡기 쉽게 넓게, 끌어내리면 시트가 닫힘 */
+.my-sheet .grab-area { margin: -12px -18px 4px; padding: 12px 0 10px; cursor: grab; touch-action: none; user-select: none; }
+.my-sheet-head { touch-action: none; user-select: none; }
+.my-sheet.is-dragging, .my-sheet.is-dragging .grab-area { cursor: grabbing; }
 .my-sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .my-sheet-head h2 { margin: 0; font-size: 16px; }
 .my-sheet-close { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--bg); font-size: 16px; color: var(--ink); }
@@ -1944,3 +1949,134 @@ html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
   transition: transform 0.2s;
 }
 .my-more-arrow[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* ============================================
+   v0.6 (2026-11-30) 마이페이지 추가분
+   ============================================ */
+/* 즐겨찾기 · 최근 본 화장실 '초기화' 버튼 (영역 제목 오른쪽) */
+.my-head-side { display: flex; align-items: center; gap: 6px; flex: none; }
+.my-clear {
+  flex: none;
+  border: none;
+  border-radius: 8px;
+  padding: 4px 9px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(20, 30, 40, 0.08);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--danger);
+}
+.my-clear:hover { background: #FBEAE8; }
+.my-clear:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* 내 개선 제안 카드: 누르면 제안 내용 시트가 열림 */
+.my-app .review-card.is-open { cursor: pointer; transition: box-shadow 0.15s; }
+.my-app .review-card.is-open:hover { box-shadow: 0 3px 10px rgba(20, 30, 40, 0.14); }
+.review-open {
+  display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+}
+.review-open:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+
+/* 제안 내용 시트 */
+.pd { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.pd-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--sub); }
+.pd-title { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.45; color: #000; word-break: keep-all; }
+.pd-sec { display: flex; flex-direction: column; gap: 6px; }
+.pd-sec h3 { margin: 0; font-size: 12px; font-weight: 700; color: var(--sub); }
+.pd-rows { display: flex; flex-direction: column; border-radius: 14px; background: var(--bg); padding: 2px 12px; }
+.pd-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 13px; border-top: 1px solid rgba(31, 42, 46, 0.08); }
+.pd-row:first-child { border-top: 0; }
+.pd-row > span { flex: none; color: var(--sub); }
+.pd-row > div { text-align: right; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.pd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-chips span { padding: 6px 11px; border-radius: 999px; background: var(--bg); font-size: 12px; font-weight: 600; }
+.pd-body { margin: 0; padding: 11px 12px; border-radius: 14px; background: var(--bg); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.pd-change { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.pd-change .from { color: var(--faint); text-decoration: line-through; }
+.pd-change b { color: #000; }
+.pd-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(20, 30, 40, 0.1);
+  font-size: 13px;
+}
+.pd-link strong { display: block; font-size: 13.5px; }
+.pd-link small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--sub); }
+.pd-link .my-chev { flex: none; }
+.pd .review-actions { margin-top: 0; }
+.pd-cancel { align-self: center; }
+
+/* 제안 내용 시트: 첨부 사진 (작성자 · 관리자만) */
+.pd-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pd-photo {
+  display: block;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: 0 1px 4px rgba(20, 30, 40, 0.08);
+}
+.pd-photo img { width: 100%; height: 100%; object-fit: cover; }
+.pd-photo:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pd-photo.is-loading { background: linear-gradient(90deg, #EEF0F1 0%, #F7F8F8 50%, #EEF0F1 100%); background-size: 200% 100%; animation: pd-shimmer 1.2s linear infinite; }
+@keyframes pd-shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
+.pd-photo-msg { margin: 0; font-size: 11.5px; color: var(--sub); line-height: 1.5; }
+.pd-photos .pd-photo-msg { grid-column: 1 / -1; }
+
+/* 사진 크게 보기 */
+.pd-viewer { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pd-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.pd-viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; width: 40px; height: 40px; border: none; border-radius: 50%; background: rgba(255, 255, 255, 0.92); font-size: 16px; color: var(--ink); }
+
+/* 마이페이지 바텀시트(제안 내용 · 도움말): 내용이 길어 스크롤돼도 스크롤바는 숨김 (스크롤은 그대로 됨) */
+.my-sheet { scrollbar-width: none; -ms-overflow-style: none; }
+.my-sheet::-webkit-scrollbar { display: none; }
+
+/* 마이페이지 · 관리자 '전체 제안' 목록 화면 (주소 #proposals)
+   상단 헤더와 하단 메뉴는 그대로 두고, 본문에는 ‹ 돌아가기 줄 + 제안 목록만 보이게 */
+.my-app.is-list-view #content > :not(#my-body) { display: none !important; }
+.my-app.is-list-view #my-body > :not(#proposal-panel):not(#list-view-bar) { display: none !important; }
+/* ‹ 줄은 목록을 아래로 내려도 헤더 바로 밑에 붙어 있도록 고정 (헤더 높이 60px) */
+.list-view-bar {
+  position: sticky;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -20px -16px -4px;          /* 본문 여백을 덮어 화면 가로 끝까지 배경이 차게 */
+  padding: 8px 16px 8px 16px;
+  background: var(--pp-bg, #FCFCFC);
+  box-shadow: 0 1px 0 rgba(31, 42, 46, 0.06);
+}
+.list-view-bar strong { font-size: 15px; font-weight: 800; color: #000; }
+.list-view-back {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: -6px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--pp-ink, #1F2A2E);
+}
+.list-view-back:hover { background: #F2F3F4; }
+.list-view-back:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.list-view-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

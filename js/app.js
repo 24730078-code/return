@@ -4,12 +4,25 @@
    ============================================ */
 
 const App = (() => {
-  const APP_VERSION = "v0.6-20261123-5";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
+  const APP_VERSION = "v0.6-20261130-2";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
   const IN_PAGES = location.pathname.includes("/pages/");
   const DATA_URL = IN_PAGES ? "../data/toilets_seoul.json" : "./data/toilets_seoul.json";   // J: 서울 전역 25개 구
   const HOME_URL = IN_PAGES ? "../index.html" : "./index.html";
   const LOGO_URL = IN_PAGES ? "../img/logo.svg" : "./img/logo.svg";   // 헤더 로고 아이콘
   const pageUrl = (name) => (IN_PAGES ? `./${name}` : `pages/${name}`);
+
+  /* ---------- 글꼴 (Pretendard) ----------
+     예전에는 css/style.css 맨 위에서 @import로 불러왔는데, @import는 글꼴 CDN 응답이 올 때까지
+     화면 전체를 그리지 못하게 막아서 CDN이 느리면 새로고침했을 때 하얀 화면만 보였다.
+     → 화면을 먼저 그리고, 글꼴은 여기서 따로 불러옴 (도착하면 글꼴만 바뀜) */
+  (function loadFont() {
+    const href = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css";
+    if (document.querySelector(`link[href="${href}"]`)) return;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    document.head.appendChild(link);
+  })();
 
   const FAV_KEY = "pt_favorites";   // 즐겨찾기 id 배열
   const RECENT_KEY = "pt_recent";   // 최근 본 공간 [{id, viewedAt}]
@@ -143,6 +156,7 @@ const App = (() => {
      2) 안 되면 data/toilets_subway.json(API와 같은 항목명, 좌표 포함)으로 대신
      3) 그것도 안 되면 A 없이, J(toilets_seoul.json)에 들어 있는 지하철역 화장실을 그대로 보여 줌 */
   const API_BASE = "http://openapi.seoul.go.kr:8088";   // 서울시 API는 http만 지원
+  const API_TIMEOUT = 4000;                              // 서울시 API 응답을 기다리는 시간(ms). 넘으면 대체 JSON (화면이 오래 비어 있지 않게 7초 → 4초)
   const SUBWAY_JSON_URL = IN_PAGES ? "../data/toilets_subway.json" : "./data/toilets_subway.json";
   // A는 서울 전체 역사 화장실을 모두 사용합니다 (범위 제한 없음)
   const HIDE_SUBWAY_DUP = true;                          // A가 있으면 J의 같은 역(서울교통공사) 화장실은 숨김. false면 J도 모두 표시
@@ -201,7 +215,7 @@ const App = (() => {
     if (!key) throw new Error("서울시 API 키가 비어 있음");
     if (location.protocol === "https:") throw new Error("https 페이지에서는 http API 호출이 브라우저에 막힘(혼합 콘텐츠)");
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT);
     try {
       const res = await fetch(`${API_BASE}/${encodeURIComponent(key)}/json/tbTrfcSttnToilet/1/1000/`, { signal: ctrl.signal });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -343,9 +357,11 @@ const App = (() => {
     const favs = getFavorites();
     const idx = favs.indexOf(id);
     if (idx >= 0) favs.splice(idx, 1); else favs.push(id);
-    localStorage.setItem(FAV_KEY, JSON.stringify(favs));
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch {}
     return favs.includes(id);
   }
+  /* 즐겨찾기 · 최근 본 화장실 전체 지우기 (마이페이지 '초기화' 버튼) */
+  function clearFavorites() { try { localStorage.removeItem(FAV_KEY); } catch {} }
 
   function getRecent() {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; }
@@ -355,8 +371,9 @@ const App = (() => {
     let list = getRecent().filter((r) => r.id !== id);
     list.unshift({ id, viewedAt: Date.now() });
     list = list.slice(0, 20);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
   }
+  function clearRecent() { try { localStorage.removeItem(RECENT_KEY); } catch {} }
   function relativeTime(ts) {
     const diffMin = Math.max(1, Math.round((Date.now() - ts) / 60000));
     if (diffMin < 60) return `${diffMin}분 전 확인`;
@@ -386,9 +403,9 @@ const App = (() => {
      ※ POST는 Content-Type을 text/plain으로 보내야 브라우저가 사전 요청(CORS preflight)을 하지 않아 Apps Script와 통신됩니다. */
   const sheetUrl = () => String(window.SHEET_API_URL || "").trim();
   const useSheet = () => sheetUrl().length > 0;
-  async function sheetCall(method, payload) {
+  async function sheetCall(method, payload, timeoutMs = 20000) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 20000);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = method === "GET"
         ? await fetch(`${sheetUrl()}?action=${encodeURIComponent(payload)}`, { signal: ctrl.signal })
@@ -497,6 +514,34 @@ const App = (() => {
      · 구글 시트 모드(SheetProposals, 아래): Apps Script를 거쳐 구글 시트 proposals 탭에 저장 */
   const PROPOSAL_KEY = "pt_proposals";
 
+  /* ---------- 제안 사진 ----------
+     사진은 고른 그대로 보내면 몇 MB씩 되므로, 브라우저에서 긴 변 maxSide px의 JPEG로 줄인 뒤 저장합니다.
+     · 구글 시트 모드: Apps Script가 구글 드라이브 'Restie 제안 사진' 폴더에 비공개로 저장하고, 시트에는 파일 ID만 적음.
+       볼 때는 작성자·관리자인지 서버가 확인한 뒤 이미지 데이터를 보내 줌 (Proposals.photos)
+     · 데모 모드: 이 브라우저 LocalStorage에 더 작게 줄여서 저장 (저장 공간이 약 5MB뿐이라) */
+  function shrinkPhoto(dataUrl, maxSide = 1280, quality = 0.8) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";                                  // 투명 PNG도 JPEG로 바꿀 때 검게 나오지 않게
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve(null);                         // 이미지가 아니면 건너뜀
+      img.src = dataUrl;
+    });
+  }
+  async function shrinkPhotos(list, maxSide, quality) {
+    const out = await Promise.all((list || []).slice(0, 3).map((d) => shrinkPhoto(d, maxSide, quality)));
+    return out.filter(Boolean);
+  }
+
   /* ---------- 시연용 샘플 제안 ----------
      data/proposals_sample.json을 처음 접속할 때 한 번만 읽어 저장소에 넣습니다 (sample: true로 표시).
      JSON의 daysAgo·reviewedDaysAgo·checkedDate는 '접속한 날 기준 며칠 전'이라 언제 열어도 최근 제안처럼 보입니다.
@@ -562,15 +607,28 @@ const App = (() => {
     /* 샘플이 저장소에 들어갈 때까지 기다릴 때 사용 (예: 추천순 계산 전) */
     const ready = () => seedSamples(false);
     const list = () => readRaw();
-    function add(p) {
+    /* photos: 고른 사진 dataURL 배열 (최대 3장). 이 브라우저에 작게 줄여 함께 저장 */
+    async function add(p, photos = []) {
       const user = Auth.currentUser();
+      const small = await shrinkPhotos(photos, 640, 0.6);
       const item = {
         id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         createdAt: Date.now(), status: "pending", author: user ? user.nickname : null, ...p,
+        hasPhoto: small.length > 0, photoCount: small.length,
       };
+      if (small.length) item.photoData = small;
       const all = list();
       all.unshift(item);
-      return write(all) ? item : null;
+      if (write(all)) return item;
+      if (!small.length) return null;
+      // 저장 공간이 모자라면 사진만 빼고 저장
+      delete item.photoData; item.hasPhoto = false; item.photoCount = 0;
+      return write(all) ? { ...item, photoSkipped: true } : null;
+    }
+    /* 제안 사진 (데모 모드: 이 브라우저에 저장된 것) */
+    async function photos(id) {
+      const p = list().find((x) => x.id === id);
+      return (p && p.photoData) || [];
     }
     function remove(id) { write(list().filter((p) => p.id !== id)); }
     /* 검토 상태·메모 변경 (관리자 모드 데모용) */
@@ -586,7 +644,7 @@ const App = (() => {
     /* 샘플 제안만 처음 상태로 다시 넣기 (사용자가 쓴 제안은 유지) */
     function resetSamples() { return seedSamples(true); }
     if (!useSheet()) seedSamples(false);   // (데모 모드) 어느 화면이든 처음 열리면 바로 샘플을 넣기 시작
-    return { list, ready, add, remove, update, clear, resetSamples, STATUS, KIND, remote: false };
+    return { list, ready, add, photos, remove, update, clear, resetSamples, STATUS, KIND, remote: false };
   })();
 
   /* ---------- 개선 제안: 구글 시트 모드 ----------
@@ -604,10 +662,23 @@ const App = (() => {
       return loading;
     }
     const list = () => cache.slice();
-    async function add(p) {
-      const d = await sheetCall("POST", { action: "addProposal", token: Auth.token(), proposal: p });
+    /* photos: 고른 사진 dataURL 배열 (최대 3장). 줄인 뒤 base64로 보내면 서버가 구글 드라이브에 저장 */
+    async function add(p, photos = []) {
+      const shrunk = await shrinkPhotos(photos, 1280, 0.8);
+      const body = { action: "addProposal", token: Auth.token(), proposal: { ...p, hasPhoto: shrunk.length > 0, photoCount: shrunk.length } };
+      if (shrunk.length) body.photos = shrunk.map((d) => d.slice(d.indexOf(",") + 1));
+      const d = await sheetCall("POST", body, shrunk.length ? 60000 : 20000);   // 사진을 드라이브에 저장하는 동안 더 기다림
       cache.unshift(d.proposal);
       return d.proposal;
+    }
+    /* 제안 사진: 서버가 '작성자 또는 관리자'인지 확인한 뒤 이미지 데이터를 보내 줌. 한 번 받은 것은 기억 */
+    const photoCache = new Map();
+    async function photos(id) {
+      if (photoCache.has(id)) return photoCache.get(id);
+      const d = await sheetCall("POST", { action: "getPhotos", token: Auth.token(), id }, 60000);
+      const list = (d.photos || []).map((b64) => "data:image/jpeg;base64," + b64);
+      photoCache.set(id, list);
+      return list;
     }
     async function update(id, patch) {
       const body = {};
@@ -631,7 +702,7 @@ const App = (() => {
     }
     const unsupported = () => { throw new Error("구글 시트 모드에서는 지원하지 않아요"); };
     ready();   // 어느 화면이든 처음 열리면 바로 불러오기 시작
-    return { list, ready, add, remove, update, clear: unsupported, resetSamples: unsupported, seedSamplesToSheet, STATUS, KIND, remote: true };
+    return { list, ready, add, photos, remove, update, clear: unsupported, resetSamples: unsupported, seedSamplesToSheet, STATUS, KIND, remote: true };
   })();
   const Proposals = useSheet() ? SheetProposals : LocalProposals;
 
@@ -737,8 +808,8 @@ const App = (() => {
     APP_VERSION, IN_PAGES, pageUrl, HOME_URL,
     loadToilets, distLabel, GEO, dataStatus, srcTag, placeHtml, MALE_ICON, FEMALE_ICON,
     loadImageRules, imagesOf,
-    getFavorites, isFavorite, toggleFavorite,
-    getRecent, addRecent, relativeTime,
+    getFavorites, isFavorite, toggleFavorite, clearFavorites,
+    getRecent, addRecent, clearRecent, relativeTime,
     badgesOf, isOpenNow,
     renderTabbar, renderHeader: renderHeaders, enableDragScroll,
     Auth, Proposals, esc,
