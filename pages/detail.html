@@ -31,6 +31,11 @@
   /* ---------- 위치 및 상세 정보 아래: 지도 (지도 / 로드뷰) ---------- */
   .map-box { position: relative; height: 200px; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 4px rgba(20, 30, 40, 0.08); }
   .map-box .map-view { position: absolute; inset: 0; margin: 0; height: 100%; border-radius: 0; }
+
+  /* ---------- 스크롤 바 숨김 (상세 화면만) ----------
+     스크롤은 그대로 되고, 오른쪽 회색 막대만 보이지 않게 함 */
+  .detail-app, .detail-app .content { scrollbar-width: none; -ms-overflow-style: none; }
+  .detail-app::-webkit-scrollbar, .detail-app .content::-webkit-scrollbar { display: none; }
 </style>
 </head>
 <body>
