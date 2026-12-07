@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 마이페이지</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261130-6">
+<link rel="stylesheet" href="../css/style.css?v=20261207-1">
 </head>
 <body>
 <div class="app propose-app my-app">
@@ -147,8 +147,8 @@
 </div>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script src="../js/config.js?v=20261130-2"></script>
-<script src="../js/app.js?v=20261130-3"></script>
+<script src="../js/config.js?v=20261207-1"></script>
+<script src="../js/app.js?v=20261207-1"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "my");
@@ -417,7 +417,10 @@
               <span class="review-kind">${KIND_LABEL[p.kind] || "제안"}${p.persona ? ` · ${esc(p.persona)}` : ""}</span>
               <button type="button" class="review-open review-title" data-open-btn="${esc(p.id)}" aria-label="${esc(p.title)} — 제안 내용 보기">${esc(p.title)}</button>
             </div>
-            <span class="status-tag ${status}">${REVIEW_LABEL[status]}</span>
+            <div style="display:flex;gap:4px;flex:none">
+              ${App.sampleTag(p)}
+              <span class="status-tag ${status}">${REVIEW_LABEL[status]}</span>
+            </div>
           </div>
           <p class="review-meta">${meta}${photoStored(p) ? " · 사진 첨부" : ""}${reviewing && p.author ? ` · ${esc(p.author)}` : ""}</p>
           ${change}${memo}${actionsHtml(p)}
@@ -557,6 +560,7 @@
       <div class="pd">
         <div class="pd-top">
           <span class="review-kind" style="margin:0">${KIND_LABEL[p.kind] || "제안"}</span>
+          ${App.sampleTag(p)}
           <span>${fmtDate(p.createdAt)} 제출</span>
           ${adminActive() && p.author ? `<span>· 작성자 ${esc(p.author)}</span>` : ""}
           ${photoStored(p) ? `<span>· 사진 ${Number(p.photoCount) || 1}장 첨부</span>` : ""}
@@ -771,7 +775,7 @@
     renderFavorites();
     renderRecent();
     renderAccount();
-  });   // 최근 본 화장실: 손가락(터치)·마우스로 옆으로 넘기기
+  });
 })();
 </script>
 </body>

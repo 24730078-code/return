@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 홈</title>
 <link rel="icon" href="./img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./css/style.css?v=20261130-2">
+<link rel="stylesheet" href="./css/style.css?v=20261207-1">
 <style>
   /* 목록이 올라와 있을 때 지도에서 고른 화장실: 목록 맨 위에 따로 보여 주고, 기본 목록과는 선으로 구분 */
   .sheet-picked { display: flex; flex-direction: column; gap: 10px; }
@@ -84,9 +84,9 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="./js/config.js?v=20261130-2"></script>
-<script src="./js/app.js?v=20261130-3"></script>
-<script src="./js/kakao-map.js?v=20261130-2"></script>
+<script src="./js/config.js?v=20261207-1"></script>
+<script src="./js/app.js?v=20261207-1"></script>
+<script src="./js/kakao-map.js?v=20261207-1"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "home");
@@ -324,12 +324,14 @@
         </div>`;
       return;
     }
+    /* 결과 없음: 안내 + 검색어 · 조건을 한 번에 해제하는 버튼 */
     if (list.length === 0) {
       listEl.innerHTML = `
         <div class="state-block">
           <div class="state-icon">!</div>
           <div class="state-title">조건에 맞는 화장실이 없습니다</div>
-          <div class="state-sub">검색어나 조건을 바꿔보세요</div>
+          <div class="state-sub">검색어와 조건을 해제하면 더 많은 결과를 볼 수 있어요</div>
+          <button class="btn-secondary" type="button" data-reset>조건 모두 해제</button>
         </div>`;
       return;
     }
@@ -338,9 +340,10 @@
     const pickedHtml = picked && state !== "closed"
       ? `<div class="sheet-picked">${cardHtml(picked)}</div><hr class="sheet-divider">`
       : "";
+    // 결과 건수: 장소 검색이면 '○○ 주변 N곳', 아니면 '조건에 맞는 화장실 N곳'
     const hintHtml = spotOn()
       ? `<p class="sheet-hint">‘${esc(searchSpot.name)}’ 주변 ${SPOT_RADIUS / 1000}km 화장실 ${list.length.toLocaleString()}곳</p>`
-      : "";
+      : `<p class="sheet-hint">조건에 맞는 화장실 ${list.length.toLocaleString()}곳</p>`;
     const moreHtml = list.length > shown
       ? `<button class="sheet-more" type="button" data-more>더 보기 (${shown.toLocaleString()} / ${list.length.toLocaleString()}곳)</button>`
       : "";
@@ -433,6 +436,13 @@
 
   listEl.addEventListener("click", (e) => {
     if (e.target.closest("[data-more]")) { showMore(); return; }
+    // 결과 없음 → '조건 모두 해제': 검색어 · 장소 검색 · 조건 버튼을 모두 처음 상태로
+    if (e.target.closest("[data-reset]")) {
+      searchInput.value = "";
+      searchSpot = null;
+      setFilter("");
+      return;
+    }
     const btn = e.target.closest(".fav-toggle");
     if (!btn) return;
     const on = App.toggleFavorite(btn.dataset.id);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 상세</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261123-5">
+<link rel="stylesheet" href="../css/style.css?v=20261207-1">
 <style>
   /* ---------- 맨 위: 사진 (예전 지도 자리, 크기 그대로) ----------
      화면 가로에 딱 붙게, 양옆 화살표로 넘김. 휴대폰에서는 손가락으로 밀어도 넘어감 */
@@ -38,7 +38,7 @@
 
   <header class="app-header">
     <div class="header-row">
-      <button class="back-btn" type="button" onclick="history.length>1?history.back():location.href='./list.html'" aria-label="뒤로가기">←</button>
+      <button class="back-btn" type="button" onclick="history.length>1?history.back():location.href='../index.html'" aria-label="뒤로가기">←</button>
       <span class="header-title" id="h-title">불러오는 중…</span>
       <button class="fav-toggle" type="button" id="fav-star" aria-label="즐겨찾기에 저장" aria-pressed="false" hidden>☆</button>
     </div>
@@ -84,9 +84,9 @@
   </main>
 </div>
 
-<script src="../js/config.js?v=20261123-5"></script>
-<script src="../js/app.js?v=20261123-5"></script>
-<script src="../js/kakao-map.js?v=20261123-5"></script>
+<script src="../js/config.js?v=20261207-1"></script>
+<script src="../js/app.js?v=20261207-1"></script>
+<script src="../js/kakao-map.js?v=20261207-1"></script>
 <script>
 (async function () {
   const id = new URLSearchParams(location.search).get("id");
@@ -95,7 +95,20 @@
   try {
     const [toilets] = await Promise.all([App.loadToilets(), App.loadImageRules()]);
     const t = toilets.find((x) => x.id === id);
-    if (!t) throw new Error("not found");
+    if (!t) {
+      // 데이터는 잘 받았는데 주소의 id에 맞는 화장실이 없음 (잘못된 링크 · id 없이 들어옴) → '찾을 수 없음' 안내 (오류 아님)
+      content.innerHTML = `
+        <div class="state-block">
+          <div class="state-icon">?</div>
+          <div class="state-title">화장실을 찾을 수 없습니다</div>
+          <div class="state-sub">주소가 잘못되었거나 지금은 제공하지 않는 화장실이에요. 지도에서 다시 찾아 주세요</div>
+          <a class="btn-secondary" href="../index.html">지도로 돌아가기</a>
+        </div>`;
+      document.title = "공공화장실 큐레이터 · 찾을 수 없음";
+      document.getElementById("h-title").textContent = "찾을 수 없음";
+      console.info("[상세] 화장실 id를 찾지 못했습니다:", id);
+      return;
+    }
 
     document.title = `공공화장실 큐레이터 · ${t.name}`;
     document.getElementById("h-title").innerHTML = `${t.name.replace(/</g, "&lt;")}${App.srcTag(t)}`;
@@ -196,12 +209,13 @@
 
     App.addRecent(t.id);
   } catch (err) {
+    // 화장실 데이터 불러오기 실패(네트워크 등) → 지도 화면(홈)으로 돌아가는 버튼 (잘못된 id는 위에서 따로 안내)
     content.innerHTML = `
       <div class="state-block">
         <div class="state-icon">⟳</div>
         <div class="state-title">화장실 정보를 불러오지 못했습니다</div>
-        <div class="state-sub">목록으로 돌아가 다시 시도해 주세요</div>
-        <a class="btn-secondary" href="./list.html">목록으로 돌아가기</a>
+        <div class="state-sub">지도 화면으로 돌아가 다시 시도해 주세요</div>
+        <a class="btn-secondary" href="../index.html">지도로 돌아가기</a>
       </div>`;
     document.getElementById("h-title").textContent = "오류";
     console.error(err);

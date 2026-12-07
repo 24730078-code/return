@@ -4,7 +4,7 @@
    ============================================ */
 
 const App = (() => {
-  const APP_VERSION = "v0.7-20261130-3";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
+  const APP_VERSION = "v0.8-20261207-1";   // 파일을 바꿀 때마다 HTML의 ?v= 값과 함께 올리기
   const IN_PAGES = location.pathname.includes("/pages/");
   const DATA_URL = IN_PAGES ? "../data/toilets_seoul.json" : "./data/toilets_seoul.json";   // J: 서울 전역 25개 구
   const HOME_URL = IN_PAGES ? "../index.html" : "./index.html";
@@ -280,12 +280,51 @@ const App = (() => {
     }
     return loading;
   }
+
+  /* ---------- 데이터 점검 ----------
+     JSON을 받으면 배열 여부 · 건수 · 필드 · id 중복 · 자료형 · 필수 필드를 Console에 [데이터 점검]으로 출력하고,
+     필수 필드가 빠진 항목은 화면에서 제외합니다. (기준: README 3.2 J 필드 명세) */
+  const DATA_REQUIRED = ["id", "name", "district"];                 // 필수 필드
+  const DATA_TYPES = {                                               // 필드별 자료형
+    id: "string", name: "string", district: "string",
+    maleToilet: "number", femaleToilet: "number",
+    hasBell: "boolean", hasCctv: "boolean", hasDiaperTable: "boolean",
+  };
+  function checkData(data, source) {
+    console.group("[데이터 점검]", source);
+    console.log("배열인가?", Array.isArray(data));
+    if (!Array.isArray(data)) { console.groupEnd(); return []; }
+    console.log("데이터 건수:", data.length);
+    console.log("첫 번째 객체의 필드:", Object.keys(data[0] || {}));
+    console.log("첫 번째 id와 자료형:", data[0] && data[0].id, typeof (data[0] && data[0].id));
+    const warn = [], ids = new Set(), nulls = {};
+    data.forEach((p) => {
+      if (ids.has(p.id)) warn.push(`id 중복: ${p.id}`);
+      ids.add(p.id);
+      Object.entries(DATA_TYPES).forEach(([k, type]) => {
+        const v = p[k];
+        if (v === null || v === undefined || v === "") { nulls[k] = (nulls[k] || 0) + 1; return; }
+        if (typeof v !== type) warn.push(`자료형: id ${p.id} ${k} = ${JSON.stringify(v)} (${type} 이어야 함)`);
+      });
+    });
+    const valid = data.filter((p) => {
+      const miss = DATA_REQUIRED.filter((k) => p[k] === null || p[k] === undefined || p[k] === "");
+      if (miss.length) warn.push(`필수 필드 누락: id ${p.id} ${miss.join("·")} → 화면에서 제외`);
+      return !miss.length;
+    });
+    console.log("빈 값(null) 수:", nulls);
+    if (warn.length) warn.forEach((w) => console.warn(w)); else console.log("경고: 없음");
+    console.log("화면에 표시할 건수:", valid.length);
+    console.groupEnd();
+    return valid;
+  }
+
   async function loadJson() {
     const res = await fetch(DATA_URL);
     if (!res.ok) throw new Error("bad response");
     const data = await res.json();
     if (!Array.isArray(data) || data.length === 0) throw new Error("empty");
-    return data.map(normalize);
+    return checkData(data, DATA_URL).map(normalize);
   }
 
   /* 출처 표시: J = 공공데이터 JSON, A = 서울시 API (지하철 역사 화장실) */
@@ -652,7 +691,7 @@ const App = (() => {
     /* 샘플 제안만 처음 상태로 다시 넣기 (사용자가 쓴 제안은 유지) */
     function resetSamples() { return seedSamples(true); }
     if (!useSheet()) seedSamples(false);   // (데모 모드) 어느 화면이든 처음 열리면 바로 샘플을 넣기 시작
-    return { list, ready, add, photos, remove, update, clear, resetSamples, STATUS, KIND, remote: false };
+    return { list, ready, add, photos, remove, update, clear, resetSamples, loadError: () => null, STATUS, KIND, remote: false };
   })();
 
   /* ---------- 개선 제안: 구글 시트 모드 ----------
@@ -661,11 +700,17 @@ const App = (() => {
   const SheetProposals = (() => {
     const STATUS = LocalProposals.STATUS, KIND = LocalProposals.KIND;
     let cache = [], loading = null;
+    /* loadError: 제안 목록을 받아 오다 실패했으면 그 이유 (성공하면 null)
+       → 화면에서 '제안이 0건'과 '불러오지 못함'을 구분해 안내할 때 사용 (예: 개선 보드) */
+    let loadError = null;
     function ready(force) {
       if (!loading || force) {
         loading = sheetCall("GET", "list")
-          .then((d) => { cache = d.proposals || []; })
-          .catch((err) => { console.warn("[App] 구글 시트에서 개선 제안을 불러오지 못했습니다:", err.message || err); });
+          .then((d) => { cache = d.proposals || []; loadError = null; })
+          .catch((err) => {
+            loadError = String(err.message || err);
+            console.warn("[App] 구글 시트에서 개선 제안을 불러오지 못했습니다:", loadError);
+          });
       }
       return loading;
     }
@@ -710,12 +755,18 @@ const App = (() => {
     }
     const unsupported = () => { throw new Error("구글 시트 모드에서는 지원하지 않아요"); };
     ready();   // 어느 화면이든 처음 열리면 바로 불러오기 시작
-    return { list, ready, add, photos, remove, update, clear: unsupported, resetSamples: unsupported, seedSamplesToSheet, STATUS, KIND, remote: true };
+    return { list, ready, add, photos, remove, update, clear: unsupported, resetSamples: unsupported, seedSamplesToSheet, loadError: () => loadError, STATUS, KIND, remote: true };
   })();
   const Proposals = useSheet() ? SheetProposals : LocalProposals;
 
   /* HTML 이스케이프 (사용자 입력·데이터를 innerHTML에 넣을 때) */
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /* 시연용 샘플 제안 표시 (data/proposals_sample.json에서 온 제안은 sample: true)
+     개선 보드 · 마이페이지 제안 카드에 '샘플' 태그를 붙여 실제 제보와 구분 */
+  const sampleTag = (p) => (p && p.sample
+    ? `<span class="status-tag" title="시연용 샘플 데이터" style="background:#F4F5F6;color:#6B7673">샘플</span>`
+    : "");
 
   /* ---------- 상단 헤더 (개선 제안 · 개선 보드 · 마이페이지 공통) ----------
      HTML의 <div class="pp-brand"></div> 안을 채웁니다.
@@ -844,7 +895,7 @@ const App = (() => {
     getRecent, addRecent, clearRecent, relativeTime,
     badgesOf, isOpenNow,
     renderTabbar, renderHeader: renderHeaders, enableDragScroll,
-    Auth, Proposals, esc,
+    Auth, Proposals, esc, sampleTag,
     countBy, groupByArea,
   };
 })();

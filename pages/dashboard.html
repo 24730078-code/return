@@ -5,7 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>공공화장실 큐레이터 · 개선 보드</title>
 <link rel="icon" href="../img/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../css/style.css?v=20261130-2">
+<link rel="stylesheet" href="../css/style.css?v=20261207-1">
+<style>
+  /* 최근 개선 제안 전체 목록 화면 (주소 #proposals)
+     마이페이지 관리자 '전체 제안 목록'과 같은 방식: 상단 헤더 · 하단 메뉴는 그대로,
+     본문에는 ‹ 돌아가기 줄 + 제안 목록만 보이게 (‹ 줄 모양은 css/style.css의 .list-view-bar) */
+  .board-app.is-list-view #content > :not(#list-view-bar):not(#recent-props):not(#loading-state):not(#error-state) { display: none !important; }
+  .board-app.is-list-view #recent-head { display: none; }
+  .recent-more { display: flex; align-items: center; gap: 2px; }
+  .recent-more svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+</style>
 </head>
 <body>
 <div class="app propose-app board-app">
@@ -15,6 +24,14 @@
   </header>
 
   <main class="content" id="content">
+    <!-- 최근 개선 제안 전체 목록 화면일 때만 보임 (‹ → 개선 보드로 돌아감) -->
+    <div class="list-view-bar" id="list-view-bar" hidden>
+      <button type="button" class="list-view-back" id="list-view-back" aria-label="개선 보드로 돌아가기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <strong id="list-view-title">개선 제안</strong>
+    </div>
+
     <!-- 데이터를 받아 오는 동안 (예전에는 이 동안 본문이 텅 비어 있었음) -->
     <p class="state-sub" id="loading-state" style="max-width:none;text-align:center;padding:40px 0">개선 보드를 불러오는 중…</p>
 
@@ -58,10 +75,13 @@
       <div class="board-fac-list" id="board-facs"></div>
     </section>
 
-    <!-- ===== 최근 개선 제안 ===== -->
+    <!-- ===== 최근 개선 제안 (선택한 지역 기준, 3건 · '전체 보기 ›' → 전체 목록 화면) =====
+         보드가 그려질 때 바로 자리를 잡고, 제안 목록을 받는 동안에는 '불러오는 중'을 보여 줌
+         (예전에는 제안 목록이 올 때까지 이 영역이 숨겨져 있어서, 스크롤이 바로 위에서 멈췄다가 2초쯤 뒤에 이어졌음) -->
     <section id="recent-props" hidden>
-      <div class="section-title" style="display:flex;justify-content:space-between;align-items:baseline">
-        최근 개선 제안 <a class="text-btn" href="./mypage.html?tab=proposals">전체 보기</a>
+      <div class="section-title" id="recent-head" style="display:flex;justify-content:space-between;align-items:baseline">
+        <span id="recent-title">최근 개선 제안</span>
+        <button class="text-btn recent-more" type="button" id="recent-more" hidden>전체 보기<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
       <div class="card-list" id="recent-prop-list" style="margin-top:10px"></div>
     </section>
@@ -77,12 +97,13 @@
   <nav class="app-tabbar" id="tabbar-root" aria-label="주요 메뉴"></nav>
 </div>
 
-<script src="../js/config.js?v=20261130-2"></script>
-<script src="../js/app.js?v=20261130-2"></script>
+<script src="../js/config.js?v=20261207-1"></script>
+<script src="../js/app.js?v=20261207-1"></script>
 <script>
 (async function () {
   App.renderTabbar(document.getElementById("tabbar-root"), "dashboard");
 
+  const $ = (id) => document.getElementById(id);
   const esc = App.esc;
   const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
   const count = (list, fn) => list.filter(fn).length;
@@ -131,7 +152,7 @@
       } },
   ];
 
-  const boardSel = document.getElementById("board-region");
+  const boardSel = $("board-region");
 
   function setupBoard() {
     const counts = toilets.reduce((m, t) => ((m[t.area || "기타"] = (m[t.area || "기타"] || 0) + 1), m), {});
@@ -139,8 +160,8 @@
     boardSel.innerHTML = `<option value="all">전체 지역 (${toilets.length})</option>` +
       Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([a, n]) => `<option value="${esc(a)}">${esc(a)} (${n})</option>`).join("");
     if (prev && [...boardSel.options].some((o) => o.value === prev)) boardSel.value = prev;
-    ["board-head", "board-summary", "board-issues-card", "board-users-card", "board-facs-card"]
-      .forEach((id) => (document.getElementById(id).hidden = false));
+    ["board-head", "board-summary", "board-issues-card", "board-users-card", "board-facs-card", "recent-props"]
+      .forEach((id) => ($(id).hidden = false));
     renderBoard();
   }
   boardSel.addEventListener("change", renderBoard);
@@ -151,24 +172,25 @@
     const ids = new Set(list.map((t) => t.id));
     const label = region === "all" ? "전체 지역" : region;
     const N = list.length;
-    document.getElementById("board-summary-title").textContent = `${label} 데이터 요약`;
+    $("board-summary-title").textContent = `${label} 데이터 요약`;
 
     // ① 핵심 항목 등록률 = 등록된 항목 수 / (화장실 수 × 항목 수)
     const total = N * BOARD_KEYS.length;
     const ok = list.reduce((n, t) => n + BOARD_KEYS.length - gapsOf(t).length, 0);
-    document.getElementById("m-rate").textContent = total ? pct(ok, total) + "%" : "-";
-    // ② 이 지역 화장실에 대한 검토 대기 제안 (제안 목록을 아직 받아 오는 중이면 '…')
+    $("m-rate").textContent = total ? pct(ok, total) + "%" : "-";
+    // ② 이 지역 화장실에 대한 검토 대기 제안 (받아 오는 중이면 '…', 불러오지 못했으면 '-')
     const props = App.Proposals.list();
-    document.getElementById("m-pending").textContent = propsLoaded
-      ? props.filter((p) => p.status === "pending" && ids.has(p.toiletId)).length : "…";
+    $("m-pending").textContent = !propsLoaded ? "…"
+      : App.Proposals.loadError() ? "-"
+      : props.filter((p) => p.status === "pending" && ids.has(p.toiletId)).length;
     // ③ 가장 많이 빠진 항목
     const gaps = BOARD_KEYS.map((x) => ({ ...x, n: count(list, (t) => !x.has(t)) })).sort((a, b) => b.n - a.n);
-    document.getElementById("m-gap").textContent = gaps[0] && gaps[0].n ? gaps[0].label : "없음";
+    $("m-gap").textContent = gaps[0] && gaps[0].n ? gaps[0].label : "없음";
 
     // 먼저 개선할 분야: 해당 항목이 하나라도 빠진 화장실 수
     const issues = BOARD_ISSUES.map((it) => ({ ...it, n: count(list, (t) => it.keys.some((k) => !keyHas(k)(t))) }));
     const max = Math.max(0, ...issues.map((x) => x.n));
-    document.getElementById("board-issues").innerHTML = issues.map((it) => `
+    $("board-issues").innerHTML = issues.map((it) => `
       <div class="issue${it.n && it.n === max ? " top" : ""}">
         <strong>${it.name}</strong><span>${it.desc}</span>
         <span class="issue-count">${it.n}곳 미등록 / ${N}곳</span>
@@ -176,7 +198,7 @@
       </div>`).join("");
 
     // 이용자별로 부족한 점
-    document.getElementById("board-users").innerHTML = N
+    $("board-users").innerHTML = N
       ? USER_GAPS.map((u) => `<div class="user-gap"><strong>${u.name}</strong><p>${u.text(list)}</p></div>`).join("")
       : `<p class="state-sub" style="text-align:left">이 지역에 등록된 화장실이 없어요</p>`;
 
@@ -184,7 +206,7 @@
     const ranked = list.map((t) => ({ t, gap: gapsOf(t) }))
       .sort((a, b) => b.gap.length - a.gap.length || (a.t.distanceM ?? 1e9) - (b.t.distanceM ?? 1e9))
       .slice(0, 5);
-    document.getElementById("board-facs").innerHTML = ranked.map(({ t, gap }) => {
+    $("board-facs").innerHTML = ranked.map(({ t, gap }) => {
       const rate = pct(BOARD_KEYS.length - gap.length, BOARD_KEYS.length);
       return `
         <div class="board-fac">
@@ -201,32 +223,113 @@
         </div>`;
     }).join("") || `<p class="state-sub" style="text-align:left">이 지역에 등록된 화장실이 없어요</p>`;
 
-    renderRecentProps(props);
+    // 최근 개선 제안: 선택한 지역의 화장실에 대한 제안만
+    recentRows = region === "all" ? props : props.filter((p) => ids.has(p.toiletId));
+    recentLabel = label;
+    renderRecentProps();
   }
 
-  /* 최근 개선 제안 (최대 3건) */
-  function renderRecentProps(props) {
-    const box = document.getElementById("recent-props");
-    box.hidden = props.length === 0;
-    document.getElementById("recent-prop-list").innerHTML = props.slice(0, 3).map((p) => `
+  /* ---------- 최근 개선 제안 ----------
+     보드에서는 최근 3건만 보여 주고, '전체 보기 ›'를 누르면 제안 목록만 보이는 화면으로 넘어감.
+     마이페이지 관리자 '전체 제안 목록'과 같은 방식: 같은 페이지에서 주소 끝에 #proposals를 붙여 화면만 바꾸므로
+     상단 헤더는 그대로, 그 아래 '‹ ○○ 개선 제안' 줄이 스크롤해도 고정되고, ‹ · 브라우저 뒤로가기로 보드에 돌아옴 */
+  const RECENT_SHOW = 3;
+  const LIST_HASH = "#proposals";
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // 뒤로가기 때 브라우저가 스크롤 위치를 덮어쓰지 않게
+  let listView = location.hash === LIST_HASH;
+  let recentRows = [], recentLabel = "전체 지역";
+
+  function applyListView() {
+    document.querySelector(".board-app").classList.toggle("is-list-view", listView);
+    $("list-view-bar").hidden = !listView;
+  }
+  function renderRecentProps() {
+    applyListView();
+    const props = recentRows;
+    const box = $("recent-prop-list");
+    const failed = propsLoaded && !!App.Proposals.loadError();   // 구글 시트에서 제안 목록을 받아 오지 못함
+    const countText = propsLoaded && !failed ? ` (${props.length}건)` : "";
+    $("recent-title").textContent = `최근 개선 제안${countText}`;
+    $("list-view-title").textContent = `${recentLabel} 개선 제안${countText}`;
+    $("recent-more").hidden = listView || !propsLoaded || failed || props.length <= RECENT_SHOW;
+
+    if (!propsLoaded) {                                  // 구글 시트 응답을 기다리는 중: 자리는 잡아 두고 안내만
+      box.innerHTML = `<p class="state-sub" style="text-align:left;max-width:none;padding:12px 2px">개선 제안을 불러오는 중…</p>`;
+      return;
+    }
+    if (failed) {                                        // 0건이 아니라 '불러오지 못함'으로 안내 + 다시 시도
+      box.innerHTML = `
+        <div class="state-block">
+          <div class="state-icon">⟳</div>
+          <div class="state-title">개선 제안을 불러오지 못했어요</div>
+          <div class="state-sub">네트워크 상태를 확인한 뒤 다시 시도해 주세요. 화장실 현황은 그대로 볼 수 있어요</div>
+          <button class="btn-secondary" type="button" id="props-retry">다시 시도</button>
+        </div>`;
+      $("props-retry").addEventListener("click", retryProps);
+      return;
+    }
+    if (!props.length) {
+      box.innerHTML = `<p class="state-sub" style="text-align:left;max-width:none;padding:12px 2px">이 지역에는 아직 개선 제안이 없어요</p>`;
+      return;
+    }
+    const shown = listView ? props : props.slice(0, RECENT_SHOW);
+    box.innerHTML = shown.map((p) => `
       <div class="prop-card">
         <div class="prop-top">
           <div style="min-width:0">
             <span class="prop-kind">${App.Proposals.KIND[p.kind] || "제안"} · ${esc(p.area || "")}</span>
             <a class="prop-title" href="./detail.html?id=${encodeURIComponent(p.toiletId)}">${esc(p.title)}</a>
           </div>
-          <span class="status-tag ${esc(p.status)}">${App.Proposals.STATUS[p.status] || esc(p.status)}</span>
+          <div style="display:flex;gap:4px;flex:none">
+            ${App.sampleTag(p)}
+            <span class="status-tag ${esc(p.status)}">${App.Proposals.STATUS[p.status] || esc(p.status)}</span>
+          </div>
         </div>
         <span class="prop-meta">${new Date(p.createdAt).toLocaleDateString("ko-KR")} 제출</span>
       </div>`).join("");
   }
 
+  function openListView() {
+    history.pushState({ view: "proposals" }, "", LIST_HASH);
+    listView = true;
+    renderRecentProps();
+    window.scrollTo(0, 0);
+  }
+  function closeListView() {
+    if (history.state && history.state.view === "proposals") { history.back(); return; }   // popstate에서 마저 처리
+    history.replaceState(null, "", location.pathname + location.search);                  // 주소로 바로 들어온 경우
+    leaveListView();
+  }
+  function leaveListView() {
+    listView = false;
+    renderRecentProps();
+    requestAnimationFrame(() => $("recent-props").scrollIntoView({ block: "start" }));    // 보드의 '최근 개선 제안' 영역으로 돌아옴
+  }
+  $("recent-more").addEventListener("click", openListView);
+  $("list-view-back").addEventListener("click", closeListView);
+  window.addEventListener("popstate", () => {
+    const want = location.hash === LIST_HASH;
+    if (want === listView) return;
+    if (want) { listView = true; renderRecentProps(); window.scrollTo(0, 0); }
+    else leaveListView();
+  });
+  applyListView();
+
   /* 화장실 데이터만 오면 바로 보드를 그리고, 제안 목록(구글 시트면 서버 응답)은 도착하는 대로 숫자를 채움.
      예전에는 둘 다 올 때까지 기다려서, 서울시 API나 Apps Script가 늦으면 본문이 한참 텅 비어 있었다. */
   let propsWaiting = false;
+  /* 개선 제안을 불러오지 못했을 때 '다시 시도': 제안 목록만 다시 받아 와서 보드를 다시 그림 */
+  function retryProps() {
+    propsLoaded = false;
+    if (toilets.length) renderBoard();                   // '불러오는 중…'으로 바꿔 둠
+    App.Proposals.ready(true).then(() => {
+      propsLoaded = true;
+      if (toilets.length) renderBoard();
+    });
+  }
   async function init() {
-    document.getElementById("error-state").hidden = true;
-    document.getElementById("loading-state").hidden = false;
+    $("error-state").hidden = true;
+    $("loading-state").hidden = false;
     if (!propsWaiting) {
       propsWaiting = true;
       App.Proposals.ready().then(() => {
@@ -238,13 +341,13 @@
       toilets = await App.loadToilets();
       setupBoard();
     } catch (err) {
-      document.getElementById("error-state").hidden = false;
+      $("error-state").hidden = false;
       console.error(err);
     } finally {
-      document.getElementById("loading-state").hidden = true;
+      $("loading-state").hidden = true;
     }
   }
-  document.getElementById("retry-btn").addEventListener("click", init);
+  $("retry-btn").addEventListener("click", init);
   init();
 })();
 </script>
