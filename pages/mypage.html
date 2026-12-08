@@ -21,12 +21,13 @@
     <!-- 로그인 상태: 프로필 · 내 제안 · 설정 -->
     <div id="my-body" hidden style="display:flex;flex-direction:column;gap:16px">
 
-      <!-- 관리자: 전체 제안 목록 화면 (나머지 N건 더 보기 → 이 화면, ‹ → 제안 검토 관리로 돌아감) -->
+      <!-- 제안 목록 화면 (나머지 N건 더 보기 → 이 화면, ‹ → 원래 영역으로 돌아감)
+           관리자: '‹ 제안 검토 관리' / 일반 이용자: '‹ 내 개선 제안' -->
       <div class="list-view-bar" id="list-view-bar" hidden>
         <button type="button" class="list-view-back" id="list-view-back" aria-label="제안 검토 관리로 돌아가기">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
         </button>
-        <strong>제안 검토 관리</strong>
+        <strong id="list-view-title">제안 검토 관리</strong>
       </div>
 
       <!-- 프로필 + 제안 현황 -->
@@ -281,12 +282,10 @@
   });
 
   /* ---------- 제안 목록 ----------
-     처음에는 위에서 2건만 보여 주고, 아래 화살표 버튼을 누르면 나머지를 펼침 (다시 누르면 접힘).
+     처음에는 위에서 2건만 보여 주고, '나머지 N건 더 보기'를 누르면 제안 목록만 보이는 화면으로 이동 (관리자 · 일반 이용자 같음).
      카드를 누르면 화장실 정보가 아니라 그 제안의 내용 시트가 열림 (관리자도 같음) */
   const fmtDate = (ts) => new Date(ts).toLocaleDateString("ko-KR");
-  const PROP_SHOW = 2;      // 접혀 있을 때 보여 줄 제안 수
-  let propOpen = false;
-  const CHEVRON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+  const PROP_SHOW = 2;      // 마이페이지에서 보여 줄 제안 수 (나머지는 목록 화면에서)
   const CHEVRON_RIGHT = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 
   /* 관리자 검토 화면으로 보여 줄지 */
@@ -324,18 +323,21 @@
       : "";
   }
 
-  /* ---------- 관리자: 전체 제안 목록 화면 ----------
-     관리자는 제안이 많아서, '나머지 N건 더 보기'를 누르면 목록을 아래로 펼치지 않고 제안 목록만 보이는 화면으로 넘어감.
+  /* ---------- 제안 목록 화면 (관리자 · 일반 이용자 공통) ----------
+     '나머지 N건 더 보기'를 누르면 목록을 아래로 펼치지 않고 제안 목록만 보이는 화면으로 넘어감.
      같은 페이지에서 주소 끝에 #proposals를 붙여 화면만 바꾸므로, 상단 헤더는 그대로 있고 브라우저 뒤로가기도 동작.
-     ‹ 버튼(또는 뒤로가기)을 누르면 원래 마이페이지의 '제안 검토 관리' 영역으로 돌아옴 */
+     ‹ 버튼(또는 뒤로가기)을 누르면 원래 마이페이지의 '제안 검토 관리' / '내 개선 제안' 영역으로 돌아옴 */
   const LIST_HASH = "#proposals";
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // 뒤로가기 때 브라우저가 스크롤 위치를 덮어쓰지 않게
   let listView = location.hash === LIST_HASH;
-  const inListView = () => listView && adminActive();
+  const inListView = () => listView && !!App.Auth.currentUser();
   function applyListView() {
     const on = inListView();
     document.querySelector(".my-app").classList.toggle("is-list-view", on);
     $("list-view-bar").hidden = !on;
+    const back = adminActive() ? "제안 검토 관리" : "내 개선 제안";
+    $("list-view-title").textContent = back;
+    $("list-view-back").setAttribute("aria-label", `${back}로 돌아가기`);
   }
   function openListView() {
     history.pushState({ view: "proposals" }, "", LIST_HASH);
@@ -350,9 +352,8 @@
   }
   function leaveListView() {
     listView = false;
-    propOpen = false;
     renderProposals();
-    requestAnimationFrame(() => $("proposal-panel").scrollIntoView({ block: "start" }));   // 제안 검토 관리 영역으로 돌아옴
+    requestAnimationFrame(() => $("proposal-panel").scrollIntoView({ block: "start" }));   // 원래 제안 영역으로 돌아옴
   }
   $("list-view-back").addEventListener("click", closeListView);
   window.addEventListener("popstate", () => {
@@ -374,7 +375,7 @@
     $("stat-done").textContent = count("done");
     $("stat-all-label").textContent = reviewing ? "전체 제안" : "제출한 제안";
     $("review-count").textContent = `${rows.length}건`;
-    $("saved-title").textContent = inListView() ? "전체 제안" : reviewing ? "제안 검토 관리" : "내 개선 제안";
+    $("saved-title").textContent = inListView() ? (reviewing ? "전체 제안" : "내 제안 전체") : reviewing ? "제안 검토 관리" : "내 개선 제안";
     $("saved-sub").textContent = reviewing ? "제안별로 검토 결과를 선택해요" : "작성한 제안과 정보 확인 요청";
     $("admin-toggle").checked = adminMode;
     document.querySelectorAll(".review-filter").forEach((b) => b.classList.toggle("active", b.dataset.filter === reviewFilter));
@@ -393,17 +394,11 @@
       box.innerHTML = `<div class="review-empty">${REVIEW_LABEL[reviewFilter]} 상태인 제안이 없어요.</div>`;
       return;
     }
-    const full = propOpen || inListView();          // 목록 화면에서는 전부 보여 줌
-    const shown = full ? list : list.slice(0, PROP_SHOW);
+    const shown = inListView() ? list : list.slice(0, PROP_SHOW);   // 목록 화면에서는 전부 보여 줌
     const rest = list.length - PROP_SHOW;
-    let moreBtn = "";
-    if (inListView() || rest <= 0) moreBtn = "";
-    else if (reviewing)                              // 관리자: 목록 화면으로 이동
-      moreBtn = `<button type="button" class="my-more my-more-arrow is-next" id="prop-more">나머지 ${rest}건 더 보기${CHEVRON_RIGHT}</button>`;
-    else
-      moreBtn = `<button type="button" class="my-more my-more-arrow" id="prop-more" aria-expanded="${propOpen}">
-           ${propOpen ? "접기" : `나머지 ${rest}건 더 보기`}${CHEVRON}
-         </button>`;
+    const moreBtn = inListView() || rest <= 0
+      ? ""
+      : `<button type="button" class="my-more my-more-arrow is-next" id="prop-more">나머지 ${rest}건 더 보기${CHEVRON_RIGHT}</button>`;
     box.innerHTML = shown.map((p) => {
       const status = statusOf(p);
       const meta = `${fmtDate(p.createdAt)} 제출${p.reviewedAt ? ` · ${esc(p.reviewedAt)} ${REVIEW_LABEL[status]}` : ""}`;
@@ -429,7 +424,6 @@
   }
 
   function showList(filter, scroll = true) {
-    if (filter !== reviewFilter) propOpen = false;   // 다른 상태를 고르면 다시 2건만
     reviewFilter = filter;
     renderProposals();
     if (scroll) $("proposal-panel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -484,14 +478,7 @@
   }
 
   $("saved-proposals").addEventListener("click", async (e) => {
-    if (e.target.closest("#prop-more")) {
-      if (adminActive()) { openListView(); return; }   // 관리자: 전체 제안 목록 화면으로
-      propOpen = !propOpen;
-      renderProposals();
-      // 접을 때는 목록 위쪽으로 돌아가서 화면이 갑자기 아래에 남지 않게
-      if (!propOpen) $("proposal-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+    if (e.target.closest("#prop-more")) { openListView(); return; }   // 관리자 · 일반 이용자 모두 제안 목록 화면으로
     if (await handleAction(e)) return;
     if (e.target.closest("input, textarea, a")) return;   // 메모 입력칸을 누른 것은 열지 않음
     const card = e.target.closest("[data-open]");
