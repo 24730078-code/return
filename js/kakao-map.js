@@ -149,15 +149,19 @@ const KakaoMap = (() => {
      서울교통공사 데이터(A)는 역마다 좌표가 하나뿐이고, 실제 역에서 수백 m 벗어난 경우가 있음
      (예: 망원역 6호선 → 망원시장 쪽 약 200m). 카카오맵에서 '○○역 N호선'(지하철역 분류)을 찾아 그 위치로 옮김.
      - 데이터 좌표에서 STATION_MAX_SHIFT m 넘게 떨어진 곳이 나오면 이름이 같은 다른 역일 수 있어서 쓰지 않음
-     - 결과는 LocalStorage(pt_station_v1)에 저장 → 다음 방문부터는 바로 적용 */
+       단, 카카오가 찾은 역이 데이터 주소와 '같은 구'에 있으면 거리와 상관없이 씀
+       (서울교통공사 데이터 중 좌표 자체가 다른 역 위치로 잘못 들어간 역이 있음 — 예: 홍대입구 좌표가 도림천역 부근)
+     - 결과는 LocalStorage(pt_station_v1)에 저장 → 다음 방문부터는 바로 적용
+       (보정하지 못해 null로 저장된 역은 다음 접속 때 다시 시도) */
   const STATION_MAX_SHIFT = 1500;
+  const guOf = (txt) => (String(txt || "").match(/(?:^|\s)([가-힣]+구)(?=\s|$)/) || [])[1];
   function stationSearch(station, line) {
     return new Promise((resolve) => {
       places.keywordSearch(`${station}역 ${line}`.trim(), (res, status) => {
         if (status !== kakao.maps.services.Status.OK) return resolve(status === kakao.maps.services.Status.ZERO_RESULT ? null : ERR);
         const subway = res.filter((p) => p.category_group_code === "SW8" && p.place_name.startsWith(`${station}역`));
         const hit = subway.find((p) => line && p.place_name.includes(line)) || subway[0];
-        resolve(hit ? [parseFloat(hit.y), parseFloat(hit.x)] : null);
+        resolve(hit ? [parseFloat(hit.y), parseFloat(hit.x), guOf(hit.address_name) || guOf(hit.road_address_name) || ""] : null);
       }, { category_group_code: "SW8" });
     });
   }
@@ -172,7 +176,7 @@ const KakaoMap = (() => {
       groups.get(k).push(t);
     });
     const o = App.GEO.getOrigin();
-    const todo = [...groups.keys()].filter((k) => !(k in cache))
+    const todo = [...groups.keys()].filter((k) => !(k in cache) || cache[k] === null)
       .sort((a, b) => App.GEO.roughDistance(groups.get(a)[0], o) - App.GEO.roughDistance(groups.get(b)[0], o));
     let done = 0;
     async function worker() {
@@ -182,8 +186,9 @@ const KakaoMap = (() => {
         const base = ts[0].dataLat !== undefined ? { lat: ts[0].dataLat, lng: ts[0].dataLng } : ts[0];
         const p = await stationSearch(ts[0].station, ts[0].lineName);
         if (p === ERR) { await sleep(1000); continue; }   // 일시적 오류 → 저장하지 않고 다음 접속 때 다시
-        const ok = p && (base.lat == null || App.GEO.haversine(base, { lat: p[0], lng: p[1] }) <= STATION_MAX_SHIFT);
-        cache[k] = ok ? p : null;
+        const sameGu = !!(p && p[2] && p[2] === ts[0].area);   // 카카오가 찾은 역이 데이터 주소와 같은 구
+        const ok = p && (base.lat == null || sameGu || App.GEO.haversine(base, { lat: p[0], lng: p[1] }) <= STATION_MAX_SHIFT);
+        cache[k] = ok ? [p[0], p[1]] : null;
         if (ok) ts.forEach((t) => {
           App.GEO.applyStationFix(t, cache);
           const m = markers.get(t.id);                // 이미 그려진 핀은 새 위치로 옮김
